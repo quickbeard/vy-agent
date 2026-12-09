@@ -5,7 +5,7 @@ mention it (`@vy summarize`) and it posts a summary of the conversation, with ke
 action items and open questions. More Teams features (being defined) and Outlook support follow.
 
 - **Built with:** Python, FastAPI, the Microsoft 365 Agents SDK, and Microsoft Graph
-- **LLM:** any provider behind one interface: LiteLLM first; Ollama, Anthropic, OpenAI and OpenRouter next
+- **LLM:** any OpenAI-compatible provider (OpenAI, LiteLLM, OpenRouter, Ollama) over Chat Completions or the Responses API; Anthropic later
 - **Runs on:** the company Kubernetes cluster
 - **Developed with:** [Spec-Kit](https://github.com/github/spec-kit) (spec-driven development)
 
@@ -49,7 +49,7 @@ Spec Kit finds the current feature through `.specify/feature.json`, which is git
 
 ```bash
 cat .specify/feature.json
-# {"feature_directory": "specs/003-chat-summary"}
+# {"feature_directory": "specs/004-chat-summary"}
 ```
 
 The artifacts cross-reference each other with short ids:
@@ -71,7 +71,7 @@ Pull requests are squash-merged and the branch is deleted on merge. That means *
 
 ```bash
 git switch main && git pull
-git switch -c 003-chat-summary
+git switch -c 004-chat-summary
 ```
 
 Skipping this is the most common mistake. The symptoms: a step writes files on `main`, a push is rejected because the remote branch is gone, or a PR shows commits from an earlier step that was already merged. If `git status` does not show a clean tree on a branch that was just created from the latest `main`, stop and fix that first.
@@ -80,24 +80,24 @@ The first step, specify, is the one exception: its git hook creates the branch f
 
 ### One feature, end to end
 
-The example is spec 003, chat summaries, from the backlog in [PLAN.md §7](PLAN.md#7-development-process-spec-kit). For another feature, use its own number, branch name, and description.
+The example is spec 004, chat summaries, from the backlog in [PLAN.md §7](PLAN.md#7-development-process-spec-kit). For another feature, use its own number, branch name, and description.
 
-**1. Specify.** Describe the feature in one paragraph. The git extension creates the numbered branch, and the skill writes `specs/003-chat-summary/spec.md` plus a spec quality checklist, `checklists/requirements.md`.
+**1. Specify.** Describe the feature in one paragraph. The git extension creates the numbered branch, and the skill writes `specs/004-chat-summary/spec.md` plus a spec quality checklist, `checklists/requirements.md`.
 
 ```text
 /speckit-specify Chat summaries in Teams group chats. When a user @mentions Vy with "summarize",
 Vy acknowledges at once, fetches the chat's messages from Microsoft Graph (RSC
 ChatMessage.Read.Chat, last 24 hours by default), drops system messages and its own, and posts a
 summary with key points, decisions, action items with owners, and open questions. Long chats are
-summarized in chunks through the configured LLM provider (LiteLLM first). Out of scope: custom time windows and commands
-(spec 004), Teams channels, storing chat content.
+summarized in chunks through the LLMProvider interface (spec 003). Out of scope: custom time windows
+and commands (spec 005), Teams channels, storing chat content.
 ```
 
 Review `spec.md`, then commit and open the PR:
 
 ```bash
-git add specs && git commit -m "docs: add chat summary spec (003)"
-git push -u origin 003-chat-summary && gh pr create --base main
+git add specs && git commit -m "docs: add chat summary spec (004)"
+git push -u origin 004-chat-summary && gh pr create --base main
 ```
 
 Merge it. **Recreate the branch** before step 2.
@@ -108,17 +108,17 @@ Merge it. **Recreate the branch** before step 2.
 /speckit-clarify
 ```
 
-Commit as `docs: clarify chat summary spec (003)`, open a PR, merge. **Recreate the branch** before step 3.
+Commit as `docs: clarify chat summary spec (004)`, open a PR, merge. **Recreate the branch** before step 3.
 
 **3. Plan.** Reads the spec and the constitution and writes `plan.md`, `research.md`, `data-model.md`, `contracts/`, and `quickstart.md`. Check that the plan's Constitution Check names the principles it touches. Give the technical choices from [PLAN.md](PLAN.md) as the argument:
 
 ```text
 /speckit-plan Python 3.12 with uv; FastAPI with microsoft-agents-hosting-fastapi; Graph via httpx
-with MSAL app-only tokens; an LLMProvider interface with an OpenAI-compatible adapter pointed at
-LiteLLM; tiktoken for budgeting; pytest, respx.
+with MSAL app-only tokens; the LLMProvider interface from spec 003; tiktoken for budgeting;
+pytest, respx.
 ```
 
-Commit as `docs: plan chat summary (003)`, PR, merge. **Recreate the branch** before step 4.
+Commit as `docs: plan chat summary (004)`, PR, merge. **Recreate the branch** before step 4.
 
 **4. Checklist** (optional gate). Writes `checklists/<domain>.md`: questions that test whether the requirements in one focus area are complete, clear, and consistent, not whether the code works. Name the focus area in the argument; the skill may ask up to five scoping questions first. This file is separate from the `checklists/requirements.md` that specify wrote.
 
@@ -126,7 +126,7 @@ Commit as `docs: plan chat summary (003)`, PR, merge. **Recreate the branch** be
 /speckit-checklist security: Graph permissions, data handling, logging, and what a summary may reveal
 ```
 
-The skill leaves every item unchecked. Review each one and tick it once the spec and plan satisfy it; where they do not, fix `spec.md` or `plan.md` in the same PR. Leave nothing open: implement stops and asks before it starts when any checklist item is unchecked. Commit as `docs: add chat summary security checklist (003)`, PR, merge. **Recreate the branch** before step 5.
+The skill leaves every item unchecked. Review each one and tick it once the spec and plan satisfy it; where they do not, fix `spec.md` or `plan.md` in the same PR. Leave nothing open: implement stops and asks before it starts when any checklist item is unchecked. Commit as `docs: add chat summary security checklist (004)`, PR, merge. **Recreate the branch** before step 5.
 
 **5. Tasks.** Writes `tasks.md`: setup, foundational, one phase per user story, polish, with `[P]` on tasks that can run in parallel.
 
@@ -134,9 +134,9 @@ The skill leaves every item unchecked. Review each one and tick it once the spec
 /speckit-tasks
 ```
 
-Commit as `docs: add chat summary tasks (003)`, PR, merge. **Recreate the branch** before step 6.
+Commit as `docs: add chat summary tasks (004)`, PR, merge. **Recreate the branch** before step 6.
 
-**6. Analyze** (optional gate). Read-only cross-check of spec, plan, and tasks: coverage gaps, contradictions, constitution conflicts. Fix what it finds by editing the files, then commit as `docs: reconcile spec, plan, and tasks after analysis (003)`, PR, merge. **Recreate the branch** before step 7.
+**6. Analyze** (optional gate). Read-only cross-check of spec, plan, and tasks: coverage gaps, contradictions, constitution conflicts. Fix what it finds by editing the files, then commit as `docs: reconcile spec, plan, and tasks after analysis (004)`, PR, merge. **Recreate the branch** before step 7.
 
 ```text
 /speckit-analyze
@@ -148,7 +148,7 @@ Commit as `docs: add chat summary tasks (003)`, PR, merge. **Recreate the branch
 /speckit-implement Stop after Phase 2 (Foundational). Do not start Phase 3.
 ```
 
-Each phase becomes its own pull request with a `feat:` message, for example `feat: Graph history fetch and transcript building (003, phases 1-2)`. After it merges, **recreate the branch** before continuing with the next phase. Before the PR, run `uv run pytest`, `uv run ruff check .`, `uv run ruff format --check .`, and `uv run pyright`, and check that phase's checkpoint in `tasks.md`.
+Each phase becomes its own pull request with a `feat:` message, for example `feat: Graph history fetch and transcript building (004, phases 1-2)`. After it merges, **recreate the branch** before continuing with the next phase. Before the PR, run `uv run pytest`, `uv run ruff check .`, `uv run ruff format --check .`, and `uv run pyright`, and check that phase's checkpoint in `tasks.md`.
 
 **8. Converge.** After the last phase, compares the code against the spec, plan, and tasks and appends any unbuilt work to `tasks.md` so one more implement pass can finish it. Repeat implement and converge until converge reports `Converged`.
 
