@@ -132,7 +132,7 @@ Because the summary is built in the background, a pod that stops must not lose i
 
 | Layer | Choice |
 |---|---|
-| Web and agent runtime | `fastapi`, `uvicorn`, `microsoft-agents-hosting-core`, `microsoft-agents-hosting-fastapi`, `microsoft-agents-hosting-teams`, `microsoft-agents-authentication-msal`, `microsoft-agents-activity` |
+| Web and agent runtime | `fastapi`, `uvicorn`, `microsoft-agents-hosting-core`, `microsoft-agents-hosting-fastapi`, `microsoft-agents-hosting-msteams`, `microsoft-agents-authentication-msal`, `microsoft-agents-activity` |
 | Relay mode (Option B, if adopted) | Either a queue (an Azure Functions or App Service receiver, Azure Service Bus, the `azure-servicebus` client over AMQP on port 443, and a Vy-owned queue adapter), or a request/response relay that replays each request to Vy's own `/api/messages` (for example Azure Relay Hybrid Connections); the paper design picks one (§5) |
 | Socket mode (if adopted) | Transport ported from Microsoft's MIT-licensed `microsoft/teams.py` (`socket_mode/`, which depends on `websockets`, `httpx2` and `pydantic`), plus a Vy-owned adapter (§6) |
 | Graph | `httpx` with MSAL client-credentials tokens (app-only, RSC) |
