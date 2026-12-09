@@ -1,0 +1,45 @@
+repos:
+  # Files as they are kept: no whitespace at the end of a line, one newline at the end of a
+  # file, YAML that parses, and no marker a merge left behind. The first two change the file;
+  # what Spec Kit generates is left as Spec Kit writes it.
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      - id: trailing-whitespace
+        exclude: &generated ^(\.specify|\.claude/skills|\.agents/skills)/
+      - id: end-of-file-fixer
+        exclude: *generated
+      - id: check-yaml
+      - id: check-merge-conflict
+  # Secrets in what is about to be committed. pre-commit builds gitleaks itself at this
+  # version, so nothing is installed by hand. Its rules are in .gitleaks.toml.
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: v8.30.1
+    hooks:
+      - id: gitleaks
+  # The same Ruff version as uv.lock, so the hook and CI agree; change both together.
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.17.6
+    hooks:
+      - id: ruff-check
+        args: [--fix]
+      - id: ruff-format
+  - repo: local
+    hooks:
+      # The type checker over the code and the tests, at the version uv.lock names, which is
+      # the one CI runs. It reads the whole of src/ and tests/ whatever was staged, since a
+      # change to one file can break another's types. It changes no file. Its settings are in
+      # pyproject.toml.
+      - id: pyright
+        name: pyright
+        entry: uv run pyright
+        language: system
+        files: ^(src/|tests/|pyproject\.toml$|uv\.lock$)
+        pass_filenames: false
+      # The suite with coverage, held to fail_under in pyproject.toml, as CI runs it.
+      - id: pytest
+        name: pytest
+        entry: uv run pytest -q --cov
+        language: system
+        pass_filenames: false
+        always_run: true
