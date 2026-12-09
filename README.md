@@ -6,7 +6,7 @@ action items and open questions. More Teams features (being defined) and Outlook
 
 - **Built with:** Python, FastAPI, the Microsoft 365 Agents SDK, and Microsoft Graph
 - **LLM:** any OpenAI-compatible provider (OpenAI, LiteLLM, OpenRouter, Ollama) over Chat Completions or the Responses API; Anthropic later
-- **Runs on:** the company Kubernetes cluster
+- **Runs on:** Kubernetes
 - **Developed with:** [Spec-Kit](https://github.com/github/spec-kit) (spec-driven development)
 
 See [PLAN.md](PLAN.md) for scope, architecture, tech stack, the delivery options (including the
