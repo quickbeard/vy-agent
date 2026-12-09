@@ -6,11 +6,12 @@ action items and open questions. More Teams features (being defined) and Outlook
 
 - **Built with:** Python, FastAPI, the Microsoft 365 Agents SDK, and Microsoft Graph
 - **LLM:** any OpenAI-compatible provider (OpenAI, LiteLLM, OpenRouter, Ollama) over Chat Completions or the Responses API; Anthropic later
+- **Message delivery:** an HTTPS endpoint, Microsoft's recommendation for production, or Teams socket mode (public preview, Teams only, no inbound access needed), chosen with `VY_DELIVERY=http|socket`
 - **Runs on:** Kubernetes
 - **Developed with:** [Spec-Kit](https://github.com/github/spec-kit) (spec-driven development)
 
-See [PLAN.md](PLAN.md) for scope, architecture, tech stack, the delivery options (including the
-Teams socket-mode spike), and the roadmap.
+See [PLAN.md](PLAN.md) for scope, architecture, tech stack, the delivery options and when to use
+each, the Teams socket-mode spike, and the roadmap.
 
 > Status: planning. No application code yet.
 
@@ -37,8 +38,9 @@ Next, write the constitution on a fresh branch (`git switch -c docs/constitution
 ```text
 /speckit-constitution Security and privacy first (least privilege, RSC over tenant-wide permissions,
 no message content in logs, secrets only from the secret store, summaries never reveal content the
-requester cannot see); channel- and provider-agnostic core (channels, delivery modes and LLM providers are adapters); stateless
-by default; test-first for core logic; observable without content; simple and reversible.
+requester cannot see); channel- and provider-agnostic core (channels, delivery modes and LLM
+providers are adapters); stateless by default; test-first for core logic; observable without
+content; simple and reversible.
 ```
 
 Commit as `docs: add constitution`, then open a PR and merge it. The constitution lives in `.specify/memory/constitution.md`. To change it later, open a pull request that also bumps its version.
@@ -86,11 +88,11 @@ The example is spec 004, chat summaries, from the backlog in [PLAN.md §7](PLAN.
 
 ```text
 /speckit-specify Chat summaries in Teams group chats. When a user @mentions Vy with "summarize",
-Vy acknowledges at once, fetches the chat's messages from Microsoft Graph (RSC
-ChatMessage.Read.Chat, last 24 hours by default), drops system messages and its own, and posts a
-summary with key points, decisions, action items with owners, and open questions. Long chats are
-summarized in chunks through the LLMProvider interface (spec 003). Out of scope: custom time windows
-and commands (spec 005), Teams channels, storing chat content.
+Vy acknowledges at once (within the HTTPS or socket-mode deadline), fetches the chat's messages
+from Microsoft Graph (RSC ChatMessage.Read.Chat, last 24 hours by default), drops system messages
+and its own, and posts a summary with key points, decisions, action items with owners, and open
+questions. Long chats are summarized in chunks through the LLMProvider interface (spec 003). Out of
+scope: custom time windows and commands (spec 005), Teams channels, storing chat content.
 ```
 
 Review `spec.md`, then commit and open the PR:
@@ -113,9 +115,9 @@ Commit as `docs: clarify chat summary spec (004)`, open a PR, merge. **Recreate 
 **3. Plan.** Reads the spec and the constitution and writes `plan.md`, `research.md`, `data-model.md`, `contracts/`, and `quickstart.md`. Check that the plan's Constitution Check names the principles it touches. Give the technical choices from [PLAN.md](PLAN.md) as the argument:
 
 ```text
-/speckit-plan Python 3.12 with uv; FastAPI with microsoft-agents-hosting-fastapi; Graph via httpx
-with MSAL app-only tokens; the LLMProvider interface from spec 003; tiktoken for budgeting;
-pytest, respx.
+/speckit-plan Python 3.12 with uv; FastAPI with microsoft-agents-hosting-fastapi; delivery through
+the http/socket abstraction from spec 002; Graph via httpx with MSAL app-only tokens; the
+LLMProvider interface from spec 003; tiktoken for budgeting; pytest, respx.
 ```
 
 Commit as `docs: plan chat summary (004)`, PR, merge. **Recreate the branch** before step 4.
@@ -158,7 +160,7 @@ Each phase becomes its own pull request with a `feat:` message, for example `fea
 
 ### Spikes
 
-A spike such as spec 001 (the Teams socket-mode spike in [PLAN.md §6](PLAN.md#6-socket-mode-spike-timeboxed)) uses the same steps. Two differences:
+A spike such as spec 001 (the Teams socket-mode spike in [PLAN.md §6](PLAN.md#6-socket-mode-spike-timeboxed)) uses the same steps. Spec 001 tests whether Vy can receive Teams messages over socket mode with a newly created bot. Its result decides where socket mode is used: local development, and production only where the network policy rules out the recommended HTTPS endpoint. Two differences from a feature:
 - Its findings and the go/no-go decision go in `research.md`.
 - Its prototype code stays on its own branch and is not merged. Only the `specs/001-*` documents are merged.
 
