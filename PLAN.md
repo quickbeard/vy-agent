@@ -35,7 +35,7 @@ one gets its own Spec-Kit spec.
 | LLM | Phase 1a: one OpenAI-compatible client (the `openai` SDK) for OpenAI, LiteLLM, OpenRouter and Ollama, with a per-profile choice of Chat Completions or the Responses API (always stateless). Anthropic, on its native SDK, in a later phase | All four speak the OpenAI APIs, and the `openai` SDK supports both natively, so no framework layer is needed for one stateless call; the summarizer stays independent of any one provider (§4.1) |
 | Chat history | Fetched on demand from Microsoft Graph (`GET /chats/{id}/messages`) with the RSC permission `ChatMessage.Read.Chat` | No chat data stored; includes messages from before Vy joined |
 | Hosting | Kubernetes | The cluster has outbound internet access; inbound access depends on the delivery option (§5) |
-| Shared state | Redis, metadata only: activity IDs for deduplication, rate-limit counters, per-chat locks, all with TTLs | Vy runs 2–4 pods, so guard rails and deduplication must be shared; no chat content is stored |
+| Shared state | Redis, metadata only: activity IDs for deduplication, rate-limit counters, per-chat locks, in-flight summary records, all with TTLs | Vy runs 2–4 pods, so guard rails, deduplication and recovery from a dead pod must be shared; no chat content is stored |
 | Message delivery | Settled in step 0 (§9) by the infrastructure and security owners. If a filtered inbound endpoint is allowed: **HTTPS endpoint**, as Microsoft recommends for production. If not: Teams socket mode or a queue relay, decided by the socket-mode spike (§5, §6) | HTTPS delivery is GA and serves every channel; socket mode is a Teams-only public preview that needs no inbound access |
 | Development process | Spec-Kit, one spec per feature (§7) | Specs, plans and tasks are reviewed before code |
 
@@ -48,7 +48,7 @@ one gets its own Spec-Kit spec.
 │        │   (HTTPS mode; all channels) ───────┼── HTTPS ──►│  ├─ HTTP: POST /api/messages       │
 │        │                                     │   inbound  │  │                                 │
 │        └─► Teams ACS                         │            │  ├─ socket: one WebSocket per      │
-│            (socket mode; Teams only) ◄───────┼─── WSS ────┤  │   region (amer, emea, apac)     │
+│            (socket mode, if adopted) ◄───────┼─── WSS ────┤  │   region (amer, emea, apac)     │
 │             activities flow back down ───────┼───────────►│  │                                 │
 │                                              │            │  ├─ summarize pipeline             │
 │ Bot Connector (replies, serviceUrl) ◄────────┼── HTTPS ───┤  ├─ LLMProvider interface          │
@@ -59,13 +59,14 @@ one gets its own Spec-Kit spec.
                                                                         LLM provider
 ```
 
-Vy runs in one delivery mode at a time, chosen with `VY_DELIVERY=http|socket`; the handlers are the
-same in both:
+Vy runs in one delivery mode at a time. HTTPS mode is the default. Socket mode exists only if step 0
+rules out an inbound endpoint and the spike (§6) adopts it; then `VY_DELIVERY=http|socket` picks the
+mode, and the handlers are the same in both:
 
 - **HTTPS mode** (Microsoft's recommendation for production): Azure Bot Service sends each message
   as an HTTPS POST to `/api/messages`. It needs a public, inbound endpoint (§5, option A) and serves
   every channel, including Outlook later.
-- **Socket mode** (public preview, Teams only): each Vy pod opens one outbound WebSocket per region
+- **Socket mode** (if adopted; public preview, Teams only): each Vy pod opens one outbound WebSocket per region
   (amer, emea, apac) to Teams' Agent Communication Service (ACS), and Teams messages come back down
   those sockets. No inbound access is needed.
 
@@ -94,12 +95,18 @@ Flow of one request:
 Acknowledging first and replying later is required: Bot Service waits about 15 s for an answer,
 and in socket mode the reply frame must arrive within the envelope's `deadlineMs` (25 s today).
 
-Because the summary is built in the background, a pod restart must not lose it silently:
-- every summary has a hard timeout, after which the "Working on it…" message is replaced with an
-  error;
-- on `SIGTERM`, a pod stops taking new messages and finishes in-flight summaries within the
-  termination grace period;
-- the "Working on it…" message means a user can always tell a lost request from a slow one.
+Because the summary is built in the background, a pod that stops must not lose it silently:
+- Every summary has a hard timeout, after which the "Working on it…" message is replaced with an
+  error.
+- On `SIGTERM`, a pod stops taking new messages and finishes in-flight summaries within the
+  termination grace period.
+- A pod can also die without `SIGTERM` (an OOM kill, a lost node), taking its timeout with it. So
+  each in-flight summary is recorded in Redis: the placeholder message's ID, the conversation
+  reference and a deadline. This is metadata only. Any pod sweeps entries past their deadline and
+  replaces their placeholder with an error. The per-chat lock expires after the same timeout, so a
+  dead pod can't block a chat for longer than one summary.
+- As a last resort, the placeholder states its own time limit ("if this hasn't updated in 2
+  minutes, ask again").
 
 ## 4. Tech stack
 
@@ -110,12 +117,12 @@ Because the summary is built in the background, a pod restart must not lose it s
 | Graph | `httpx` with MSAL client-credentials tokens (app-only, RSC) |
 | LLM | The `openai` SDK (`AsyncOpenAI`) for every OpenAI-compatible provider, behind Vy's `LLMProvider` interface (§4.1); the `anthropic` SDK later; `tiktoken` for token budgeting, with a safety margin for non-OpenAI models, and its encoding files baked into the image (`TIKTOKEN_CACHE_DIR`), because it otherwise downloads them on first use |
 | Config and secrets | `pydantic-settings`; secrets from Kubernetes Secrets or the cluster's secret manager |
-| Shared state | Redis (metadata only, with TTLs): deduplication, rate limits, per-chat locks |
+| Shared state | Redis (metadata only, with TTLs): deduplication, rate limits, per-chat locks, in-flight summary records |
 | Observability | `structlog` and OpenTelemetry; metadata only, never message content |
 | Tests and code quality | `pytest`, `pytest-asyncio`, `respx`; `ruff` (lint and format), `pyright` (types) |
 | Packaging and deployment | Docker image, Kubernetes manifests (Deployment with a termination grace period longer than the summary timeout, Service, NetworkPolicy, PodDisruptionBudget), Redis |
 | Identity | Single-tenant Entra app registration and bot registration; separate registrations for dev, staging and production |
-| Dev tooling | Spec-Kit (`specify` CLI) with Claude Code; Microsoft 365 Agents Toolkit for app packaging; Teams CLI (`@microsoft/teams.cli` 3.1.0 or later) to create socket-mode bots and switch a bot's delivery mode |
+| Dev tooling | Spec-Kit (`specify` CLI) with Claude Code; Microsoft 365 Agents Toolkit for app packaging; Microsoft 365 Agents Playground or dev tunnels for local work (§6); Teams CLI (`@microsoft/teams.cli` 3.1.0 or later) to create socket-mode bots and switch a bot's delivery mode |
 
 ### 4.1 LLM providers
 
@@ -210,7 +217,9 @@ Option B, if chosen, needs two things settled:
 What socket mode means in production, from Microsoft's documentation:
 - Messages aren't queued or retried. If no socket is connected in a region, messages from that
   region are lost, so keep at least two pods connected at all times.
-- At most 4 open sockets per bot per region, so at most 4 pods.
+- At most 4 open sockets per bot per region, so at most 4 connected pods, **including surge during
+  rollouts** (replicas plus `maxSurge` must stay at 4 or fewer). A pod over the limit gets
+  `429 Too Many Requests` when it connects.
 - Each activity goes to one socket only, may arrive twice, and isn't ordered.
 - Only newly created bots can use it, and bots published to the Teams Store can't.
 
@@ -237,8 +246,17 @@ the copied code.
 - **A filtered inbound endpoint is allowed:** production uses Option A. The port isn't started:
   maintaining about 2,100 lines of a preview transport only to avoid tunnels in local development
   isn't worth it. Spec 001 shrinks to the stage 1 checks, recorded as a one-page note, so socket
-  mode stays an option for later.
+  mode stays an option for later. Local development then follows the step 0 answer on tunnels
+  (below).
 - **Inbound traffic is forbidden:** the full spike below runs.
+
+**Local development** is settled in step 0 as well:
+- **Dev tunnels allowed on developer machines:** each developer runs Vy locally behind a tunnel,
+  against their own dev bot registration.
+- **Tunnels not allowed:** local work uses the Microsoft 365 Agents Playground, which talks to the
+  bot on the developer's machine (to verify in step 0 that it needs no tunnel). It can't reach
+  Teams-only features such as RSC and Graph chat history, so tests in real Teams run on the staging
+  walking skeleton (spec 002). If the spike adopts socket mode, it also serves local development.
 
 **Goal:** prove or disprove that Vy, built on the Agents SDK, can receive Teams group-chat messages
 over socket mode in the target tenant. Also measure what running it would take.
@@ -246,7 +264,7 @@ over socket mode in the target tenant. Also measure what running it would take.
 **Timebox:** 5 working days. The result is a one-page research note with a go/no-go
 recommendation. It is not production code.
 
-**Stage 1: cheap checks first (about half a day, before porting anything):**
+**Stage 1: cheap checks first (about a day, before porting anything):**
 - Create a new dev bot in socket mode (`teams app create --messaging-mode socket`, Teams CLI 3.1.0
   or later), because socket mode is only available for newly created bots.
 - Run the **unmodified Teams SDK for Python** (`microsoft-teams-apps` 2.2.1 or later, with
@@ -255,6 +273,9 @@ recommendation. It is not production code.
 - On day 1, ask Microsoft question 3. Microsoft's setup documentation says the delivery mode is a
   setting on the bot registration, and that with socket mode on, Teams activities arrive only over
   sockets, not at the messaging endpoint. It doesn't say what happens to other channels.
+- Write a half-day paper design of Option B: its components, Azure footprint, who operates it, and
+  rough effort. Option B has to exist before Phase 2 anyway, so the go/no-go compares socket mode
+  with it, not with nothing.
 
 **Stage 2: the custom host (the rest of the timebox, only if stage 1 passes):**
 - Port the transport-only modules of `microsoft/teams.py` `packages/apps/src/microsoft_teams/apps/socket_mode/`
@@ -280,18 +301,21 @@ recommendation. It is not production code.
 4. Does the Agents SDK reply path (proactive messages through `serviceUrl`) work unchanged with
    socket-delivered activities?
 5. How does it behave across reconnects: rolling restarts with 2 replicas, socket replacement before
-   the 60-minute token expiry, network drops, a region that fails to connect? Are messages lost, and
-   how often?
+   the 60-minute token expiry, network drops, a region that fails to connect, a pod that gets a 429
+   during a rollout (does it retry cleanly)? Are messages lost, and how often?
 6. What hardening is needed: host allowlists for `*.botapi.skype.com`, `*.service.signalr.net` and
    `serviceUrl` (`OutboundHostValidator`), deduplication on activity `id`, socket-health metrics and
    alerts per region?
 
 **Exit criteria:**
-- Go: questions 1, 2 and 4 pass, and the reconnect behaviour is acceptable for a pilot. Socket mode
-  is then used for Teams in production (the full spike only runs when inbound traffic is forbidden),
-  with the preview risk accepted by the security owners, and for local development. Option B is
-  still needed for Outlook and as a fallback.
-- No-go: any of 1, 2 or 4 fails. Option B is then used for all channels.
+- Go: questions 1, 2 and 4 pass, the reconnect behaviour is acceptable for a pilot, **and socket
+  mode is worth carrying alongside Option B**. Option B is needed for Outlook and as a fallback in
+  any case, so a Go means building and operating two delivery paths: the custom socket host
+  (preview, unsupported by Microsoft, about 2,100 ported lines) and the relay. Socket mode is then
+  used for Teams in production, with the preview risk accepted by the security owners, and for local
+  development.
+- No-go: any of 1, 2 or 4 fails, or Option B alone serves Teams well enough. Option B is then used
+  for all channels.
 - If question 3 shows that one bot registration can't mix socket mode (Teams) and HTTPS (Outlook),
   that is a finding, not a no-go: a second bot registration for Outlook is a workable fallback, at
   the cost of two app identities.
@@ -361,9 +385,9 @@ backbone every feature follows.
 | 001 | `socket-mode-spike` | Timeboxed spike from §6, only in full if inbound traffic is forbidden; a one-page research note and a delivery decision |
 | 002 | `bot-foundation` | FastAPI app with the Agents SDK, config, delivery abstraction (`http`/`socket`), command routing that later Teams features plug into, Redis for deduplication on activity `id`, graceful shutdown on `SIGTERM`, health endpoint, logging, Teams app manifest with the RSC permissions `ChatMessage.Read.Chat` and `ChatMember.Read.Chat`, dev bot registration; ends with a **walking skeleton**: an echo bot through the real delivery path in staging |
 | 003 | `llm-providers` | `LLMProvider` interface; one OpenAI-compatible client (`openai` SDK) with presets for OpenAI, LiteLLM, OpenRouter and Ollama; Chat Completions or Responses API per profile (stateless); per-model limits; a provider check that reports but never gates; stub tests for every preset over both APIs, end-to-end tests for the production provider (§4.1) |
-| 004 | `chat-summary` | @mention handler, "Working on it…" message replaced by the result, hard timeout, Graph history fetch clamped to what every member can see, preprocessing, prompt-injection handling (§10), summarization through `LLMProvider` with chunking; an **evaluation set** of synthetic transcripts with expected key points, decisions and action-item owners, including injection cases |
+| 004 | `chat-summary` | @mention handler, "Working on it…" message replaced by the result, hard timeout, in-flight records in Redis swept by any pod, Graph history fetch clamped to what every member can see, preprocessing, prompt-injection handling (§10), summarization through `LLMProvider` with chunking; an **evaluation set** of synthetic transcripts with expected key points, decisions and action-item owners, including injection cases |
 | 005 | `summary-commands` | Time windows (`last 3 days`), last N messages, `help`, default scope, guard rails shared through Redis (caps, rate limit, one summary per chat at a time) |
-| 006 | `deployment` | Production hardening of the walking skeleton from spec 002: Docker image with `tiktoken` encodings baked in, Kubernetes manifests, Redis, secrets, CI, the delivery path from step 0 and the spike (HTTPS ingress, or socket mode with at least 2 and at most 4 pods), production bot, observability |
+| 006 | `deployment` | Production hardening of the walking skeleton from spec 002: Docker image with `tiktoken` encodings baked in, Kubernetes manifests, Redis, secrets, CI, the delivery path from step 0 and the spike (HTTPS ingress, or socket mode with at least 2 and at most 4 connected pods including rollout surge, with an explicit strategy such as 3 replicas with `maxSurge: 1`, or 4 replicas with `maxSurge: 0` and `maxUnavailable: 1`), production bot, observability |
 | TBD | `anthropic-provider` | Later phase: Anthropic on its native client (§4.1) |
 | TBD | Phase 1b Teams features | To be added after feedback; one spec per feature |
 | TBD | `outlook-channel` | Phase 2: Outlook (see §8), after the Teams features |
@@ -392,7 +416,7 @@ should mostly add a channel adapter and a mail-history source.
 
 | Step | Work | Output |
 |---|---|---|
-| 0 | Spec-Kit init and constitution; dev Entra app and a new bot registration (so socket mode is available); test group chat. **Decisions and checks:** the infrastructure and security owners say whether a filtered inbound endpoint is allowed; the M365 admin confirms RSC consent and custom app upload; record what Outlook supports today | `.specify/`, constitution, working dev bot, the inbound-policy answer |
+| 0 | Spec-Kit init and constitution; dev Entra app and a new bot registration (so socket mode is available); test group chat. **Decisions and checks:** the infrastructure and security owners say whether a filtered inbound endpoint is allowed, and whether dev tunnels are allowed on developer machines; the M365 admin confirms RSC consent and custom app upload; record what Outlook supports today | `.specify/`, constitution, working dev bot, the inbound and tunnel answers, the local development setup |
 | 1 | Spec 001: socket-mode spike (in full only if inbound traffic is forbidden) | Research note and delivery decision |
 | 2 | Spec 002: bot foundation, ending with the walking skeleton in staging | Echo bot reachable through the real delivery path; consent, app upload and network rules proven early |
 | 3 | Specs 003–005: OpenAI-compatible LLM providers, chat summaries, commands (Phase 1a) | Vy summarizing in a test chat with any OpenAI-compatible provider |
@@ -441,12 +465,13 @@ should mostly add a channel adapter and a mail-history source.
 |---|---|
 | Whether a filtered inbound endpoint is allowed | Infrastructure and security owners, step 0; precondition for the spike |
 | Socket mode is preview, Microsoft recommends HTTPS for production, and a custom client isn't supported by Microsoft | Option A in production where policy allows; cheap Teams SDK checks before any port; keep Option A or B ready; pin the ported code and track upstream |
-| Socket mode drops messages while no socket is connected in a region | At least 2 pods, a PodDisruptionBudget, per-region socket-health alerts |
+| Socket mode drops messages while no socket is connected in a region | At least 2 pods, a PodDisruptionBudget, per-region socket-health alerts, a rollout strategy that stays within 4 sockets per region |
 | Socket mode isn't enabled for the tenant, or only for new bots | Check in the spike (question 1) with a newly created bot |
 | RSC consent for group chats may be disabled in the tenant | Confirm with the M365 admin in step 0 |
 | Prompt injection through chat content | Delimited transcript, plain-text output with defanged links, no generated @mentions, AI-generated label, injection cases in the evaluation set (§10) |
 | A summary reveals history some members can't see | Window clamped to the latest `visibleHistoryStartDateTime`; defaults for guests, external members and meeting chats to confirm with the security owners (§10) |
-| A pod restart loses a summary in progress | "Working on it…" message, hard timeout, graceful shutdown (§3) |
+| A pod restart or crash loses a summary in progress | "Working on it…" message, hard timeout, graceful shutdown, in-flight records in Redis swept by any pod (§3) |
+| Local development without tunnels | Step 0 answer; Agents Playground locally, real Teams tests on the staging walking skeleton (§6) |
 | Redis becomes a dependency | Metadata only, with TTLs; if it's unavailable, Vy falls back to per-pod limits and logs it |
 | Long chats exceed the LLM context | Caps (days or messages), chunked summarization, configurable model |
 | Graph throttling (429) | Retries with backoff, per-chat rate limit |

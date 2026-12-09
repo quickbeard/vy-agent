@@ -6,7 +6,7 @@ action items and open questions. More Teams features (being defined) and Outlook
 
 - **Built with:** Python, FastAPI, the Microsoft 365 Agents SDK, and Microsoft Graph
 - **LLM:** any OpenAI-compatible provider (OpenAI, LiteLLM, OpenRouter, Ollama) over Chat Completions or the Responses API; Anthropic later
-- **Message delivery:** an HTTPS endpoint, Microsoft's recommendation for production, or Teams socket mode (public preview, Teams only, no inbound access needed), chosen with `VY_DELIVERY=http|socket`. Microsoft ships socket mode only in the Teams SDK, so Vy builds its own socket-mode host for the Agents SDK from the Teams SDK's MIT-licensed source
+- **Message delivery:** an HTTPS endpoint, Microsoft's recommendation for production. Only if the network policy rules out an inbound endpoint, Vy may add Teams socket mode (public preview, Teams only, no inbound access needed), chosen with `VY_DELIVERY=http|socket`. Microsoft ships socket mode only in the Teams SDK, so in that case Vy would build its own socket-mode host for the Agents SDK from the Teams SDK's MIT-licensed source; a spike decides
 - **Runs on:** Kubernetes
 - **Developed with:** [Spec-Kit](https://github.com/github/spec-kit) (spec-driven development)
 
@@ -177,7 +177,7 @@ Each phase becomes its own pull request with a `feat:` message, for example `fea
 A spike such as spec 001 (the Teams socket-mode spike in [PLAN.md §6](PLAN.md#6-socket-mode-spike-timeboxed)) doesn't use the full loop. It produces a **one-page research note**, `specs/001-socket-mode-spike/research.md`, written by hand or with the agent and merged in a single pull request (`docs: add socket-mode spike findings (001)`). Creating it under `specs/` keeps Spec Kit's numbering, so the next spec is 002.
 
 Spec 001 runs in full only if the infrastructure and security owners rule out a filtered inbound endpoint; otherwise Vy uses the HTTPS endpoint Microsoft recommends, and the note records only the cheap checks. When it runs in full:
-- **Stage 1:** the unmodified Teams SDK for Python and a newly created socket-mode bot answer the cheap questions first (is socket mode enabled for the tenant, do group-chat @mentions arrive over the socket).
+- **Stage 1:** the unmodified Teams SDK for Python and a newly created socket-mode bot answer the cheap questions first (is socket mode enabled for the tenant, do group-chat @mentions arrive over the socket), and a half-day paper design of the queue-relay alternative gives socket mode something to be compared with.
 - **Stage 2:** only if stage 1 passes, a prototype of Vy's custom socket-mode host (the Teams SDK's transport, copied, with a Vy adapter for the Agents SDK). The prototype stays on its own branch and is never merged.
 
 ### Codex CLI
