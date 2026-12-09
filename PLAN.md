@@ -17,6 +17,7 @@ that one codebase can serve several channels. It is developed with **Spec-Kit**
 | 1a | Microsoft Teams (group chats) | `@vy summarize`: summarize the chat over a time window or the last N messages | First release |
 | 1b | Microsoft Teams | Further Teams features: **to be defined**, waiting on stakeholder feedback | After 1a |
 | 2 | Outlook | Summarize email conversations (shape decided in its own spec, see §8) | After all Teams features |
+| — | All channels | More LLM providers: Ollama, Anthropic, OpenAI, OpenRouter (see §4.1) | Next phase after 1a; order relative to 1b to be decided |
 
 Out of scope for Phase 1a: Teams channels and meetings, Q&A over chat history, storing chat data.
 Some of these may come back as Phase 1b features once feedback is in.
@@ -29,8 +30,9 @@ one gets its own Spec-Kit spec.
 | Topic | Decision | Why |
 |---|---|---|
 | Agent framework | Microsoft 365 Agents SDK for Python | Vy must serve more than Teams (Outlook next), so the Teams-only Teams SDK is ruled out |
-| Language | Python 3.12, managed with `uv` | GA Agents SDK support; fits the LiteLLM/OpenAI ecosystem |
-| LLM | Company LLM through a LiteLLM base URL and API key, called with the `openai` SDK | LiteLLM exposes an OpenAI-compatible API |
+| Language | Python 3.12, managed with `uv` | GA Agents SDK support; mature SDKs for every planned LLM provider |
+| Web framework | FastAPI (served by `uvicorn`) with the Agents SDK's `microsoft-agents-hosting-fastapi` | Official Agents SDK host (released together with the aiohttp host, same shared request pipeline and JWT middleware); Pydantic-native; room for health and admin endpoints; same stack as our other FastAPI services |
+| LLM | Provider-agnostic LLM layer. First provider: a LiteLLM proxy (base URL and API key), called with the `openai` SDK. Next phase: Ollama, Anthropic, OpenAI, OpenRouter | LiteLLM exposes an OpenAI-compatible API; the layer keeps the summarizer independent of any one provider (§4.1) |
 | Chat history | Fetched on demand from Microsoft Graph (`GET /chats/{id}/messages`) with the RSC permission `ChatMessage.Read.Chat` | No chat data stored; includes messages from before Vy joined |
 | Hosting | Company Kubernetes cluster (DevOps requirement) | Cluster has outbound internet access |
 | Message delivery | **Open**: decided by the socket-mode spike (§6) | Inbound exposure is the main infrastructure question |
@@ -41,14 +43,14 @@ one gets its own Spec-Kit spec.
 ```
                  Microsoft cloud                                  Company Kubernetes
 ┌──────────────────────────────────────────┐            ┌───────────────────────────────────┐
-│ Teams ──► Azure Bot Service / Teams ACS  │ ─deliver─► │ Vy (Agents SDK app, 2+ replicas)  │
+│ Teams ──► Azure Bot Service / Teams ACS  │ ─deliver─► │ Vy (FastAPI + Agents SDK, 2+ pods)│
 │                                          │            │   ├─ delivery: HTTP or socket     │
 │ Microsoft Graph  ◄───────────────────────┼─ outbound ─┤   ├─ summarize pipeline           │
-│ Bot Connector (replies) ◄────────────────┼─ outbound ─┤   └─ channel-agnostic core        │
+│ Bot Connector (replies) ◄────────────────┼─ outbound ─┤   └─ LLMProvider interface        │
 └──────────────────────────────────────────┘            └──────────────┬────────────────────┘
                                                                         │ outbound
                                                                         ▼
-                                                                  LiteLLM ──► LLM
+                                                            LLM provider (LiteLLM first)
 ```
 
 Flow of one request:
@@ -59,7 +61,7 @@ Flow of one request:
 4. In a background task, Vy fetches chat messages from Graph (paged, filtered by time) and cleans
    them up: HTML to text, system messages and Vy's own messages dropped, mentions resolved,
    attachments shown as placeholders.
-5. Vy builds a transcript and summarizes it through LiteLLM. If the transcript is too long, Vy
+5. Vy builds a transcript and summarizes it through the configured LLM provider. If the transcript is too long, Vy
    summarizes it in chunks, then combines the chunk summaries.
 6. Vy posts the summary back to the chat as a proactive message: key points, decisions, action
    items with owners, open questions.
@@ -71,16 +73,35 @@ and socket mode waits 25 s.
 
 | Layer | Choice |
 |---|---|
-| Agent runtime | `microsoft-agents-hosting-core`, `microsoft-agents-hosting-aiohttp`, `microsoft-agents-hosting-teams`, `microsoft-agents-authentication-msal`, `microsoft-agents-activity` |
+| Web and agent runtime | `fastapi`, `uvicorn`, `microsoft-agents-hosting-core`, `microsoft-agents-hosting-fastapi`, `microsoft-agents-hosting-teams`, `microsoft-agents-authentication-msal`, `microsoft-agents-activity` |
 | Socket mode (if adopted) | Transport ported from Microsoft's MIT-licensed `microsoft/teams.py` (`socket_mode/`), plus a Vy-owned adapter (§6) |
 | Graph | `httpx` with MSAL client-credentials tokens (app-only, RSC) |
-| LLM | `openai` SDK with `base_url` = LiteLLM; `tiktoken` for token budgeting |
+| LLM | Vy's own `LLMProvider` interface (§4.1). First adapter: `openai` SDK with `base_url` = LiteLLM; token budgeting per provider (`tiktoken` for OpenAI-compatible models) |
 | Config and secrets | `pydantic-settings`; secrets from Kubernetes Secrets or the cluster's secret manager |
 | Observability | `structlog` and OpenTelemetry; metadata only, never message content |
 | Tests and code quality | `pytest`, `pytest-asyncio`, `respx`; `ruff` (lint and format), `pyright` (types) |
 | Packaging and deployment | Docker image, Kubernetes manifests (Deployment, Service, NetworkPolicy, PodDisruptionBudget) |
 | Identity | Single-tenant Entra app registration and bot registration; separate registrations for dev, staging and production |
 | Dev tooling | Spec-Kit (`specify` CLI) with Claude Code; Microsoft 365 Agents Toolkit for app packaging |
+
+### 4.1 LLM providers
+
+The summarizer talks to one small interface, `LLMProvider` (for example `complete(messages, *, max_tokens) -> text`
+plus a token-count helper), never to a vendor SDK directly. Which provider runs is configuration:
+`VY_LLM_PROVIDER`, `VY_LLM_MODEL`, `VY_LLM_BASE_URL`, `VY_LLM_API_KEY`.
+
+| Provider | Adapter | Phase |
+|---|---|---|
+| LiteLLM proxy | OpenAI-compatible adapter (`openai` SDK, `base_url` = the proxy) | 1a |
+| OpenAI | Same OpenAI-compatible adapter, OpenAI's base URL | Next phase |
+| OpenRouter | Same OpenAI-compatible adapter, OpenRouter's base URL | Next phase |
+| Ollama | Same OpenAI-compatible adapter on Ollama's `/v1` endpoint (native client only if a needed feature is missing) | Next phase |
+| Anthropic | Native adapter on the official `anthropic` SDK, not an OpenAI-compatible shim, so Claude-specific features (adaptive thinking, effort, prompt caching, refusal handling) stay available | Next phase |
+
+So the next phase is mostly one new adapter (Anthropic) plus configuration presets and tests for the
+other three. Each provider still needs its context window and token counting set per model, because
+chunk sizes depend on them. Sending chat content to a cloud provider is a data-policy decision per
+provider (§10). Ollama can keep it inside the company network.
 
 ## 5. Message delivery options
 
@@ -159,11 +180,11 @@ This adds `.specify/` (templates, scripts, constitution) and Claude Code skills 
 1. **Security and privacy first:** least-privilege permissions (RSC over tenant-wide permissions),
    no message content in logs, secrets only from the secret store, a summary never reveals content
    the requester can't see.
-2. **Channel-agnostic core:** summarization and business logic never depend on a channel or
-   delivery mode; channels and transports are adapters.
+2. **Channel- and provider-agnostic core:** summarization and business logic never depend on a
+   channel, delivery mode, or LLM vendor; channels, transports and LLM providers are adapters.
 3. **Stateless by default:** no chat data stored unless a spec justifies it.
 4. **Test-first for core logic:** preprocessing, chunking, prompt assembly and command parsing have
-   unit tests before implementation; Graph and LiteLLM are mocked at the HTTP layer.
+   unit tests before implementation; Graph and LLM providers are mocked at the HTTP layer.
 5. **Observable:** every request is traceable by IDs, latency and token counts, without content.
 6. **Simple and reversible:** prefer configuration switches (`VY_DELIVERY`, model name) over forks;
    record notable decisions in this plan.
@@ -192,9 +213,10 @@ backbone every feature follows.
 |---|---|---|
 | 001 | `socket-mode-spike` | Timeboxed spike from §6; findings and a delivery decision |
 | 002 | `bot-foundation` | Agents SDK app, config, delivery abstraction (`http`/`socket`), command routing that later Teams features plug into, health endpoint, logging, Teams app manifest with RSC, dev bot registration |
-| 003 | `chat-summary` | @mention handler, Graph history fetch, preprocessing, LiteLLM summarization with chunking, acknowledge then reply proactively |
+| 003 | `chat-summary` | @mention handler, Graph history fetch, preprocessing, summarization through the `LLMProvider` interface (LiteLLM adapter) with chunking, acknowledge then reply proactively |
 | 004 | `summary-commands` | Time windows (`last 3 days`), last N messages, `help`, default scope, guard rails (caps, rate limit, one summary per chat at a time) |
 | 005 | `deployment` | Docker image, Kubernetes manifests, secrets, CI, delivery path from the spike decision, staging and production bots, observability |
+| TBD | `llm-providers` | Next phase: Ollama, OpenAI and OpenRouter presets on the OpenAI-compatible adapter, a native Anthropic adapter, per-model limits (§4.1) |
 | TBD | Phase 1b Teams features | To be added after feedback; one spec per feature |
 | TBD | `outlook-channel` | Phase 2: Outlook (see §8), after the Teams features |
 
@@ -215,7 +237,7 @@ settle there:
 - **Delivery:** Outlook traffic comes through Azure Bot Service over HTTPS, so Option A or B (§5)
   must be in production by then.
 
-Because the summarizer core is channel-agnostic (constitution principle 2), Phase 2 should mostly
+Because the summarizer core is channel- and provider-agnostic (constitution principle 2), Phase 2 should mostly
 add a channel adapter and a mail-history source.
 
 ## 9. Roadmap
@@ -226,8 +248,9 @@ add a channel adapter and a mail-history source.
 | 1 | Spec 001: socket-mode spike | Findings and delivery decision |
 | 2 | Specs 002–004: build chat summaries (Phase 1a) | Vy summarizing in a test chat |
 | 3 | Spec 005: deploy to staging, then production; pilot with a few teams | Vy live in Teams |
-| 4 | Phase 1b: further Teams features (specs added after feedback) | To be defined |
-| 5 | Outlook spec (Phase 2) | Vy in Outlook |
+| 4 | LLM providers spec: Ollama, Anthropic, OpenAI, OpenRouter | Provider chosen by configuration |
+| 5 | Phase 1b: further Teams features (specs added after feedback); order against step 4 to be decided | To be defined |
+| 6 | Outlook spec (Phase 2) | Vy in Outlook |
 
 ## 10. Security and compliance
 
@@ -235,9 +258,11 @@ add a channel adapter and a mail-history source.
 - RSC `ChatMessage.Read.Chat`: Vy reads only chats it's installed in; admin approval for RSC and
   custom app upload.
 - No chat or email content stored or logged; only metadata telemetry.
-- Chat content goes to the company LLM through LiteLLM; confirm this matches the data policy.
+- Chat content goes to the configured LLM provider. Approve each provider against the data policy
+  before enabling it: a self-hosted provider (Ollama, or a LiteLLM proxy in front of in-house
+  models) keeps content inside the network; OpenAI, Anthropic and OpenRouter send it outside.
 - Inbound (if Option A): only `/api/messages` is exposed, filtered to `AzureBotService` ranges, and
-  JWT-validated by the SDK. Outbound: only Microsoft identity, Bot Connector, Graph, and LiteLLM hosts.
+  JWT-validated by the SDK. Outbound: only Microsoft identity, Bot Connector, Graph, and the enabled LLM provider hosts.
 - Privacy edge case: members added to a chat without history must not get summaries of messages
   from before they joined (to be settled in spec 004).
 
@@ -249,7 +274,7 @@ add a channel adapter and a mail-history source.
 | RSC consent for group chats may be disabled in the tenant | Confirm with the M365 admin in step 0 |
 | Long chats exceed the LLM context | Caps (days or messages), chunked summarization, configurable model |
 | Graph throttling (429) | Retries with backoff, per-chat rate limit |
-| LLM model and context window behind LiteLLM | To confirm; sets the chunk size |
+| Model and context window of each LLM provider | To confirm per provider; sets the chunk size |
 | Summary language (match the chat, or fixed) | To settle in spec 003 |
 | Default scope of `@vy summarize` | To settle in spec 004 |
 | Which further Teams features (Phase 1b), and in what order | Waiting on stakeholder feedback; added to §1 and §7 when known |

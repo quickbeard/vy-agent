@@ -4,7 +4,8 @@ Vy is an AI assistant for Microsoft 365. In its first phase it lives in Microsof
 mention it (`@vy summarize`) and it posts a summary of the conversation, with key points, decisions,
 action items and open questions. More Teams features (being defined) and Outlook support follow.
 
-- **Built with:** Microsoft 365 Agents SDK (Python), Microsoft Graph, and an LLM served through LiteLLM
+- **Built with:** Python, FastAPI, the Microsoft 365 Agents SDK, and Microsoft Graph
+- **LLM:** any provider behind one interface: LiteLLM first; Ollama, Anthropic, OpenAI and OpenRouter next
 - **Runs on:** the company Kubernetes cluster
 - **Developed with:** [Spec-Kit](https://github.com/github/spec-kit) (spec-driven development)
 
@@ -36,7 +37,7 @@ Next, write the constitution on a fresh branch (`git switch -c docs/constitution
 ```text
 /speckit-constitution Security and privacy first (least privilege, RSC over tenant-wide permissions,
 no message content in logs, secrets only from the secret store, summaries never reveal content the
-requester cannot see); channel-agnostic core (channels and delivery modes are adapters); stateless
+requester cannot see); channel- and provider-agnostic core (channels, delivery modes and LLM providers are adapters); stateless
 by default; test-first for core logic; observable without content; simple and reversible.
 ```
 
@@ -88,7 +89,7 @@ The example is spec 003, chat summaries, from the backlog in [PLAN.md §7](PLAN.
 Vy acknowledges at once, fetches the chat's messages from Microsoft Graph (RSC
 ChatMessage.Read.Chat, last 24 hours by default), drops system messages and its own, and posts a
 summary with key points, decisions, action items with owners, and open questions. Long chats are
-summarized in chunks through the LiteLLM endpoint. Out of scope: custom time windows and commands
+summarized in chunks through the configured LLM provider (LiteLLM first). Out of scope: custom time windows and commands
 (spec 004), Teams channels, storing chat content.
 ```
 
@@ -112,8 +113,9 @@ Commit as `docs: clarify chat summary spec (003)`, open a PR, merge. **Recreate 
 **3. Plan.** Reads the spec and the constitution and writes `plan.md`, `research.md`, `data-model.md`, `contracts/`, and `quickstart.md`. Check that the plan's Constitution Check names the principles it touches. Give the technical choices from [PLAN.md](PLAN.md) as the argument:
 
 ```text
-/speckit-plan Python 3.12 with uv; Microsoft 365 Agents SDK; Graph via httpx with MSAL app-only
-tokens; LLM via the openai SDK pointed at LiteLLM; tiktoken for budgeting; pytest, respx.
+/speckit-plan Python 3.12 with uv; FastAPI with microsoft-agents-hosting-fastapi; Graph via httpx
+with MSAL app-only tokens; an LLMProvider interface with an OpenAI-compatible adapter pointed at
+LiteLLM; tiktoken for budgeting; pytest, respx.
 ```
 
 Commit as `docs: plan chat summary (003)`, PR, merge. **Recreate the branch** before step 4.
