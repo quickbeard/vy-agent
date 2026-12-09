@@ -1,0 +1,27 @@
+name: Unit Tests
+# The suite runs on every change: it is quick, and a check that always runs can be made a
+# required one. What the job runs is in scripts/ci/pytest.sh.
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  pytest:
+    name: pytest
+    timeout-minutes: 15
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1; v6.1.0 and later support SHA-256 repositories such as this one, v4 does not
+      - name: Install uv
+        uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6.8.0
+        with:
+          enable-cache: true
+      - name: Install dependencies
+        # uv installs the Python that .python-version names. --locked fails when uv.lock is
+        # out of step with pyproject.toml instead of rewriting it.
+        run: uv sync --locked
+      - name: Run pytest
+        run: scripts/ci/pytest.sh

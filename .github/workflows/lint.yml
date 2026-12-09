@@ -1,0 +1,44 @@
+name: Lint
+# Ruff checking lint and formatting, and pyright checking the types of the code and of its
+# tests. They report and change nothing; the commit hook is where files get fixed. What each
+# job checks is in scripts/ci/<job>.sh.
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  ruff:
+    name: ruff
+    timeout-minutes: 10
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1; v6.1.0 and later support SHA-256 repositories such as this one, v4 does not
+      - name: Install uv
+        uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6.8.0
+        with:
+          enable-cache: true
+      - name: Install dependencies
+        # Ruff comes from uv.lock, so CI checks with the version a developer has.
+        run: uv sync --locked
+      - name: Run Ruff
+        # ruff check and ruff format --check; on GitHub a finding is written as an annotation.
+        run: scripts/ci/ruff.sh
+  pyright:
+    name: pyright
+    timeout-minutes: 10
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1; v6.1.0 and later support SHA-256 repositories such as this one, v4 does not
+      - name: Install uv
+        uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6.8.0
+        with:
+          enable-cache: true
+      - name: Install dependencies
+        # pyright comes from uv.lock at one exact version, with the Node it runs on, and
+        # checks the code against the packages the lock file installs.
+        run: uv sync --locked
+      - name: Run pyright
+        run: scripts/ci/pyright.sh
