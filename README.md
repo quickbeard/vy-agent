@@ -15,6 +15,47 @@ each, the Teams socket-mode spike, and the roadmap.
 
 > Status: planning. No application code yet.
 
+## Development
+
+```bash
+uv sync                          # install the project and the dev tools from uv.lock
+uv run pre-commit install        # once per clone: runs the gates below on every commit
+```
+
+### Quality gates
+
+Every gate runs in the commit hook and again in CI, on every pull request and on `main`. What a CI job checks is written once, in `scripts/ci/<job>.sh`, so `scripts/ci/ruff.sh` asks locally exactly what CI asks.
+
+| Gate | What it checks | Commit hook | CI workflow |
+|---|---|---|---|
+| File checks | Trailing whitespace, a final newline, YAML that parses, leftover merge markers | Yes | (through the hook) |
+| gitleaks | Keys, tokens and passwords; rules in `.gitleaks.toml` | Staged changes | `secrets.yml`, every commit in the history |
+| Ruff | Lint and formatting; settings under `[tool.ruff]` in `pyproject.toml` | `ruff check --fix`, `ruff format` | `lint.yml`, report only |
+| pyright | Types of `src/` and `tests/` | Yes | `lint.yml` |
+| pytest | The test suite with coverage, held to `fail_under` in `pyproject.toml` | Yes | `unit-tests.yml` |
+| Trivy | Known vulnerabilities in what `uv.lock` installs, and misconfigurations | No | `scan.yml` |
+| Semgrep | Insecure code | No | `scan.yml` |
+
+```bash
+uv run pre-commit run --all-files   # every hook over the whole repo
+uv run ruff check . --fix           # lint, with safe fixes
+uv run ruff format .                # format
+uv run pyright                      # types; changes no file
+uv run pytest --cov                 # tests with the coverage floor
+```
+
+If Ruff changes a file, the commit is blocked: stage the file again and commit. A type error is fixed in the code; where a library's types are wrong, silence the line with `# pyright: ignore[<rule>]` and the reason beside it (a bare `# type: ignore` silences nothing). A secret that was committed stays in the history: change it at its provider first, then remove it. Raise the coverage floor as the number rises; lower it only with the reason written beside it.
+
+The scanners that only CI runs can be run locally with the versions CI pins:
+
+```bash
+trivy fs --scanners vuln,misconfig --severity HIGH,CRITICAL --exit-code 1 --skip-dirs .venv .
+uvx semgrep@1.178.0 scan --metrics=off --error \
+  --config p/default --config p/security-audit --config p/owasp-top-ten --config p/dockerfile .
+```
+
+Tool versions are pinned in three places that must move together: `uv.lock` (Ruff, pyright), `.pre-commit-config.yaml` (the hooks' revisions) and the workflows (gitleaks, Trivy and Semgrep, each with its release checksum).
+
 ## Spec Kit workflow
 
 Features are built with [Spec Kit](https://github.com/github/spec-kit). Each step is a skill run inside a coding agent: Claude Code invokes them as `/speckit-<step>`, Codex CLI as `$speckit-<step>`. The steps of a feature are reviewed in three kinds of pull request: one for the spec, one for the design, and one per implementation phase. Commits stay manual with the `type: summary` form.

@@ -1,0 +1,7 @@
+# What gitleaks looks for in this repository, in the commit hook and in CI.
+#
+# The rules are gitleaks' own. When a test needs a made-up key that looks like a real one,
+# add an [allowlist] here with a regex for that exact value, never for a path, so a real key
+# pasted into a test is still found.
+[extend]
+useDefault = true

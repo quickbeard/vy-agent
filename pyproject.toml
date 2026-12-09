@@ -33,9 +33,95 @@ build-backend = "uv_build"
 [dependency-groups]
 dev = [
     "fakeredis>=2.41.0",
-    "pyright>=1.1.414",
+    "pre-commit>=4.7.0",
+    # The hook and CI both run the version uv.lock names, so they agree; a newer pyright
+    # comes in only with an upgrade of the lock file, and may report more. The nodejs extra
+    # brings Node from PyPI, so nothing but uv is needed to run it.
+    "pyright[nodejs]>=1.1.414",
     "pytest>=9.2.0",
     "pytest-asyncio>=1.5.0",
+    "pytest-cov>=7.1.0",
     "respx>=0.23.1",
     "ruff>=0.17.6",
 ]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+
+# Coverage is measured when pytest is given --cov, as the commit hook and CI give it. A run
+# of one file is not measured, so it is not held to the whole suite's number.
+[tool.coverage.run]
+source = ["vy_agent"]
+# Python 3.12's own monitoring: much faster than the default tracer. On 3.12 it counts
+# lines, not branches.
+core = "sysmon"
+
+[tool.coverage.report]
+# The share of Vy's lines the suite must run. Raise it as the number rises; lower it only
+# with the reason written here.
+fail_under = 90
+precision = 2
+show_missing = true
+skip_covered = true
+
+# The type checker, run as `uv run pyright`: by the commit hook and in CI. It checks the
+# code and the tests against the packages in .venv.
+[tool.pyright]
+include = ["src", "tests"]
+pythonVersion = "3.12"
+typeCheckingMode = "standard"
+# Only `# pyright: ignore[rule]` silences a line, so every suppression names its rule. A
+# bare `# type: ignore` silences nothing.
+enableTypeIgnoreComments = false
+venvPath = "."
+venv = ".venv"
+
+# The tests are checked as the code is, with one rule off for them alone: reading an
+# attribute of a value that may be None. A test that does so with None fails when it runs,
+# which is what a test is for. Nothing is switched off for src/. extraPaths: the tests
+# import each other as `tests.<module>`, from the repository's root.
+[[tool.pyright.executionEnvironments]]
+root = "tests"
+extraPaths = ["."]
+reportOptionalMemberAccess = false
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+src = ["src", "tests"]          # first-party import detection for isort
+# .specify holds Spec Kit's generated scripts, which are not edited by hand and do not
+# follow this project's rules.
+extend-exclude = [".specify"]
+
+[tool.ruff.lint]
+select = [
+  "E", "W",   # pycodestyle
+  "F",        # pyflakes: unused imports, undefined names
+  "I",        # isort
+  "UP",       # pyupgrade: modern 3.12 syntax
+  "B",        # bugbear: likely bugs
+  "SIM",      # simplify
+  "C4",       # comprehensions
+  "ASYNC",    # blocking calls inside async code
+  "S",        # bandit security checks
+  "N",        # pep8 naming
+  "PTH",      # prefer pathlib over os.path
+  "T20",      # no stray print()
+  "ARG",      # unused arguments
+  "RUF",      # ruff-specific rules
+]
+ignore = ["E501"]  # line length is the formatter's job
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101", "ARG"]            # assert and unused fixtures are normal in tests
+
+[tool.ruff.lint.isort]
+known-first-party = ["vy_agent", "tests"]
+
+[tool.ruff.lint.flake8-bugbear]
+# B008 would otherwise flag FastAPI's call-in-default pattern, e.g. db: Session = Depends(get_db)
+extend-immutable-calls = ["fastapi.Depends", "fastapi.Query", "fastapi.Path", "fastapi.Header", "fastapi.Body"]
+
+[tool.ruff.format]
+docstring-code-format = true
