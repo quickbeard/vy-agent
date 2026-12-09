@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "Vy: an AI assistant for Microsoft Teams, built on the Microsoft 365 Agents SDK"
 readme = "README.md"
 authors = [
-    { name = "Minh Nguyen", email = "v.minhnh71@vinsoc.vn" }
+    { name = "Minh Nguyen", email = "44449792+quickbeard@users.noreply.github.com" }
 ]
 requires-python = ">=3.12"
 dependencies = [
