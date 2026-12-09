@@ -50,7 +50,7 @@ one gets its own Spec-Kit spec.
 └──────────────────────────────────────────┘            └──────────────┬────────────────────┘
                                                                         │ outbound
                                                                         ▼
-                                                            LLM provider (LiteLLM first)
+                                                                  LLM provider
 ```
 
 Flow of one request:
