@@ -2,11 +2,11 @@
 
 _Last updated: 2026-12-09_
 
-Vy is an AI assistant for the company's Microsoft 365 tenant. It starts in Microsoft Teams group
+Vy is an AI assistant for a Microsoft 365 tenant. It starts in Microsoft Teams group
 chats, where users @mention it (`@vy`) to get a summary of the conversation. More Teams features
 will follow (to be defined after feedback), and Outlook comes once the Teams features ship. Vy is built on the **Microsoft 365 Agents SDK (Python)** so
 that one codebase can serve several channels. It is developed with **Spec-Kit**
-(spec-driven development) and runs on the company's **Kubernetes** cluster.
+(spec-driven development) and runs on **Kubernetes**.
 
 ---
 
@@ -31,17 +31,17 @@ one gets its own Spec-Kit spec.
 |---|---|---|
 | Agent framework | Microsoft 365 Agents SDK for Python | Vy must serve more than Teams (Outlook next), so the Teams-only Teams SDK is ruled out |
 | Language | Python 3.12, managed with `uv` | GA Agents SDK support; mature SDKs for every planned LLM provider |
-| Web framework | FastAPI (served by `uvicorn`) with the Agents SDK's `microsoft-agents-hosting-fastapi` | Official Agents SDK host (released together with the aiohttp host, same shared request pipeline and JWT middleware); Pydantic-native; room for health and admin endpoints; same stack as our other FastAPI services |
-| LLM | Phase 1a: one OpenAI-compatible client for OpenAI, LiteLLM, OpenRouter and Ollama, with a per-profile choice of Chat Completions or the Responses API (always stateless). Anthropic, on its native client, in a later phase | All four speak the OpenAI APIs; the same design as Freyja's model layer; the summarizer stays independent of any one provider (§4.1) |
+| Web framework | FastAPI (served by `uvicorn`) with the Agents SDK's `microsoft-agents-hosting-fastapi` | Official Agents SDK host (released together with the aiohttp host, same shared request pipeline and JWT middleware); Pydantic-native; room for health and admin endpoints |
+| LLM | Phase 1a: one OpenAI-compatible client for OpenAI, LiteLLM, OpenRouter and Ollama, with a per-profile choice of Chat Completions or the Responses API (always stateless). Anthropic, on its native client, in a later phase | All four speak the OpenAI APIs; the summarizer stays independent of any one provider (§4.1) |
 | Chat history | Fetched on demand from Microsoft Graph (`GET /chats/{id}/messages`) with the RSC permission `ChatMessage.Read.Chat` | No chat data stored; includes messages from before Vy joined |
-| Hosting | Company Kubernetes cluster (DevOps requirement) | Cluster has outbound internet access |
+| Hosting | Kubernetes | The cluster has outbound internet access |
 | Message delivery | **Open**: decided by the socket-mode spike (§6) | Inbound exposure is the main infrastructure question |
 | Development process | Spec-Kit, one spec per feature (§7) | Specs, plans and tasks are reviewed before code |
 
 ## 3. Architecture
 
 ```
-                 Microsoft cloud                                  Company Kubernetes
+                 Microsoft cloud                                  Kubernetes cluster
 ┌──────────────────────────────────────────┐            ┌───────────────────────────────────┐
 │ Teams ──► Azure Bot Service / Teams ACS  │ ─deliver─► │ Vy (FastAPI + Agents SDK, 2+ pods)│
 │                                          │            │   ├─ delivery: HTTP or socket     │
@@ -88,12 +88,12 @@ and socket mode waits 25 s.
 
 The summarizer talks to one small interface, `LLMProvider` (for example `complete(messages, *, max_tokens) -> text`
 plus a token-count helper), never to a vendor client directly. Behind it, the model is a LangChain
-chat model built the same way as Freyja's (`src/freyja_agent/llm/providers.py`).
+chat model, built from the provider settings with `init_chat_model`.
 
 **Phase 1a: every OpenAI-compatible provider.** OpenAI, LiteLLM, OpenRouter and Ollama share **one
 client**: `init_chat_model("openai:<model>", base_url=..., api_key=..., use_responses_api=...)`, which
 gives a `ChatOpenAI`. Each provider is a **preset** of defaults on that client, not a separate
-adapter. OpenRouter also goes through `ChatOpenAI` (unlike Freyja, which uses `langchain-openrouter`),
+adapter. OpenRouter also goes through `ChatOpenAI` rather than a dedicated OpenRouter client,
 so it gets the same API switch as the others. Both APIs return the same LangChain message, so the
 summarizer never knows which one ran.
 
@@ -120,7 +120,7 @@ fully support. The Responses API is one setting away wherever it is needed.
 Rules:
 1. **Responses API calls are stateless:** every call sends the full message history, with
    `store=False` and no `previous_response_id` (LangChain's `use_previous_response_id` stays off).
-   OpenRouter and Ollama accept only this form, and it avoids the failure Freyja documents, where a
+   OpenRouter and Ollama accept only this form, and it avoids a known failure where a
    server answers a first message and refuses later ones. For OpenAI reasoning models in multi-turn
    use, request `reasoning.encrypted_content` to carry reasoning without server-side storage
    (summaries are a single call, so this matters only for later features).
@@ -128,28 +128,27 @@ Rules:
    to each API's own name. No `temperature`, which some reasoning models reject.
 3. **Per-model limits:** context window and output-token limit are configured per model (chunk sizes
    depend on them); Ollama's default context size (`num_ctx`) is often far below the model's maximum.
-4. **Key safety (as in Freyja):** a key is only ever sent to the base URL its profile names, or to the
+4. **Key safety:** a key is only ever sent to the base URL its profile names, or to the
    preset's own address when none is named, never to an address picked up from other environment
    variables.
 5. **Startup check:** at startup, and whenever the provider settings change, Vy sends a tiny
    **two-turn** request with the chosen API. A server that only handles a single turn fails at once,
    with a message to switch `VY_LLM_API` to `chat`, instead of failing in production.
-6. **Tests:** a local stub serving both `/v1/chat/completions` and `/v1/responses` (like Freyja's
-   `tests/llm_stub.py`), and the LLM tests parametrized over `chat` and `responses`.
+6. **Tests:** a local stub serving both `/v1/chat/completions` and `/v1/responses`, and the LLM tests parametrized over `chat` and `responses`.
 
 **Later phase: Anthropic.** A native client (`langchain-anthropic`, on the official `anthropic` SDK),
 not an OpenAI-compatible shim, so Claude-specific features (adaptive thinking, effort, prompt caching,
 refusal handling) stay available.
 
 **Data policy:** sending chat content to a cloud provider is a decision per provider (§10). Ollama,
-or a LiteLLM proxy in front of in-house models, keeps it inside the company network.
+or a LiteLLM proxy in front of self-hosted models, keeps it inside your own network.
 
 ## 5. Message delivery options
 
 Microsoft pushes every message to the bot, so Vy needs a delivery path. All of these options use the
 same application code. Only the delivery layer changes.
 
-| Option | Inbound exposure on company network | Channels covered | Status |
+| Option | Inbound exposure on your network | Channels covered | Status |
 |---|---|---|---|
 | A. HTTPS endpoint through the DMZ: public DNS and TLS, an IP filter for `AzureBotService` ranges, ingress, then Vy | Yes, filtered to Microsoft IPs and authenticated by JWT | All (Teams, Outlook, others) | GA |
 | B. Azure-hosted receiver that puts requests on a Service Bus queue, which Vy pulls from | None | All | GA building blocks; a small Azure footprint |
@@ -163,7 +162,7 @@ whether one path (A or B) serves every channel.
 ## 6. Socket-mode spike (timeboxed)
 
 **Goal:** prove or disprove that Vy, built on the Agents SDK, can receive Teams group-chat messages
-over socket mode in our tenant. Also measure what running it would take.
+over socket mode in the target tenant. Also measure what running it would take.
 
 **Timebox:** 5 working days. The result is a findings report and a go/no-go recommendation. It is
 not production code.
@@ -182,7 +181,7 @@ not production code.
 - Choose the delivery mode with `VY_DELIVERY=http|socket`. Handlers are identical in both modes.
 
 **Questions the spike must answer:**
-1. Is socket mode enabled for our tenant and a new bot? (A 403 "not enabled" means no.)
+1. Is socket mode enabled for the target tenant and a new bot? (A 403 "not enabled" means no.)
 2. Are group-chat @mentions delivered over the socket, with RSC permissions honoured?
 3. Can the same bot registration use socket mode for Teams and HTTPS for other channels (Outlook)?
 4. Does the Agents SDK reply path (proactive messages through `serviceUrl`) work unchanged with
@@ -196,7 +195,7 @@ not production code.
 - Go: questions 1, 2 and 4 pass, and the reconnect behaviour is acceptable for a pilot. Socket mode
   is then used for Teams, with Option A or B kept for Outlook and as a fallback.
 - No-go: any of 1, 2 or 4 fails, or question 3 makes mixed delivery impossible. Option A or B is
-  then used for all channels; the decision between them goes to DevOps and Security.
+  then used for all channels; the decision between them goes to the infrastructure and security owners.
 
 **Deliverables:** `specs/001-socket-mode-spike/` (spec, plan, tasks, research findings), a
 throwaway branch with the prototype, and a decision record added to this plan.
@@ -301,7 +300,7 @@ add a channel adapter and a mail-history source.
   custom app upload.
 - No chat or email content stored or logged; only metadata telemetry.
 - Chat content goes to the configured LLM provider. Approve each provider against the data policy
-  before enabling it: a self-hosted provider (Ollama, or a LiteLLM proxy in front of in-house
+  before enabling it: a self-hosted provider (Ollama, or a LiteLLM proxy in front of self-hosted
   models) keeps content inside the network; OpenAI, Anthropic and OpenRouter send it outside.
 - Inbound (if Option A): only `/api/messages` is exposed, filtered to `AzureBotService` ranges, and
   JWT-validated by the SDK. Outbound: only Microsoft identity, Bot Connector, Graph, and the enabled LLM provider hosts.
