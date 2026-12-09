@@ -241,13 +241,19 @@ Option B, if chosen, needs these settled in its paper design (§6) and its spec 
 - **A queue needs its own host.** Activities pulled from a queue don't come through the SDK's HTTP
   pipeline, so Vy feeds them to the Agents SDK itself, like the socket adapter in §6.
 - **Invoke activities.** A queue can't return an immediate answer, so card actions and sign-in or
-  token exchange must be answered by the receiver itself. This doesn't affect Phase 1a, where
-  @mentions are acknowledged and answered proactively.
+  token exchange must be answered by the receiver itself. @mentions aren't affected, since they are
+  acknowledged and answered proactively. Phase 1a is affected through the pilot's feedback buttons,
+  which reach the bot as invoke activities that need an immediate empty answer (§9): the paper
+  design must say whether the receiver answers them itself and queues the payload, whether Option B
+  uses the request/response relay, or whether the pilot collects ratings another way.
 - **Token checks end to end.** The receiver forwards the `Authorization` header and the body
   unchanged, and Vy validates the Bot Service token itself; the receiver alone isn't trusted. A
   token can expire while its message waits in a queue, so Vy checks signature, issuer and audience
-  as usual but accepts an expired token for no longer than the queue's maximum message age (a few
-  minutes). Older messages are dropped and counted in a metric.
+  as usual, and accepts an expired token only if it was still valid at the time the broker enqueued
+  the message (a timestamp the broker sets, not the sender) and the message is younger than the
+  queue's maximum age (a few minutes). Other messages are dropped and counted in a metric. This is
+  custom token-validation code in a security-sensitive place, so the `relay-delivery` spec flags it
+  for security review. A request/response relay needs no such rule, which counts in its favour.
 
 What socket mode means in production, from Microsoft's documentation:
 - Messages aren't queued or retried. If no socket is connected in a region, messages from that
@@ -292,6 +298,9 @@ the copied code.
   bot on the developer's machine (to verify in step 0 that it needs no tunnel). It can't reach
   Teams-only features such as RSC and Graph chat history, so tests in real Teams run on the staging
   walking skeleton (spec 002). If the spike adopts socket mode, it also serves local development.
+- **Relay mode, if Option B is adopted:** each developer's own dev bot points at a per-developer
+  queue or relay link, which gives real Teams traffic on a laptop with outbound connections only.
+  Where tunnels aren't allowed, this is closer to production than the Agents Playground.
 
 **Goal:** prove or disprove that Vy, built on the Agents SDK, can receive Teams group-chat messages
 over socket mode in the target tenant. Also measure what running it would take.
@@ -427,7 +436,7 @@ backbone every feature follows.
 | # | Spec | Summary |
 |---|---|---|
 | 001 | `socket-mode-spike` | Timeboxed spike from §6, only in full if inbound traffic is forbidden; a one-page research note and a delivery decision |
-| — | `relay-delivery` (conditional) | Only if step 0 forbids inbound traffic and Option B is adopted: the receiver in Azure, the queue or request/response relay, Vy's relay host, end-to-end token checks. Written as soon as the spike decides, and done before spec 002's walking skeleton, which must run through it; numbered when written |
+| — | `relay-delivery` (conditional) | Only if step 0 forbids inbound traffic and Option B is adopted: the receiver in Azure, the queue or request/response relay, Vy's relay host, end-to-end token checks (flagged for security review), and a justification of the queue's short retention under principle 3. Written as soon as the spike decides, and done before spec 002's walking skeleton, which must run through it; numbered when written |
 | 002 | `bot-foundation` | FastAPI app with the Agents SDK, config, delivery abstraction (`http`/`relay`/`socket`), command routing that later Teams features plug into, Redis for deduplication on activity `id`, graceful shutdown on `SIGTERM`, health endpoint, logging, Teams app manifest with the RSC permissions `ChatMessage.Read.Chat` and `ChatMember.Read.Chat` (plus whatever meeting-chat detection needs, decided here), dev bot registration; ends with a **walking skeleton** in staging: an echo bot through the real delivery path that also lists the test chat's messages and members through Graph (app-only token with RSC), logging counts only |
 | 003 | `llm-providers` | `LLMProvider` interface; one OpenAI-compatible client (`openai` SDK) with presets for OpenAI, LiteLLM, OpenRouter and Ollama; Chat Completions or Responses API per profile (stateless); per-model limits; a provider check that reports but never gates; stub tests for every preset over both APIs, end-to-end tests for the production provider (§4.1) |
 | 004 | `chat-summary` | @mention handler, "Working on it…" message replaced by the result, hard timeout, in-flight records in Redis swept by any pod, Graph history fetch clamped to what every member can see (and saying so when the window is shortened), meeting-chat detection, preprocessing, prompt-injection handling (§10), summarization through `LLMProvider` with chunking; an **evaluation set** of synthetic transcripts with expected key points, decisions and action-item owners, including injection cases |
@@ -466,6 +475,7 @@ should mostly add a channel adapter and a mail-history source.
 |---|---|---|
 | 0 | Spec-Kit init and constitution; dev Entra app and a new bot registration (so socket mode is available); test group chat with synthetic content; the step 0 checklist below | `.specify/`, constitution, working dev bot, every checklist question answered |
 | 1 | Spec 001: socket-mode spike (in full only if inbound traffic is forbidden) | Research note and delivery decision |
+| — | Conditional: the `relay-delivery` spec, only if step 0 forbids inbound traffic and Option B is adopted; done before step 2's walking skeleton | Relay mode working end to end |
 | 2 | Spec 002: bot foundation, ending with the walking skeleton in staging | Echo bot reachable through the real delivery path, and the Graph reads of messages and members working; consent, app upload and network rules proven early |
 | 3 | Specs 003–005: OpenAI-compatible LLM providers, chat summaries, commands (Phase 1a) | Vy summarizing in a test chat, tested end to end with the production provider; the other presets stub-tested |
 | 4 | Spec 006: production hardening, then production; pilot with a few teams | Vy live in Teams |
@@ -498,8 +508,12 @@ Step 4 rolls Vy out to a few teams. Before it starts, spec 006 sets:
   per summary. The pilot's results are the input for the Phase 1b decisions.
 - **Feedback path:** a rating on each summary (for example Teams' feedback buttons on bot messages)
   and a way to report a wrong or misleading summary. The product owner reads the reports weekly.
-  Ratings and counts are metadata, so this fits principle 3; a report carries no chat content
-  unless the user adds it.
+  Teams doesn't store feedback, so Vy emits each rating as a telemetry event (metadata only), with
+  no new database. Ratings and counts are metadata, so this fits principle 3; a report carries no
+  chat content unless the user adds it. Feedback clicks are invoke activities, which matters in
+  relay mode (§5). Spec 004 checks that the feedback buttons and Teams' native AI-generated label
+  still show on a message edited from "Working on it…" into the summary; if they do, the native
+  label can replace the text label.
 - **Off switch:** a configuration flag that makes Vy decline every request with a short notice,
   usable by the on-call engineer and the security owners within minutes; and, as the last resort,
   the M365 admin blocking the app for the tenant. Either is used if a provider or prompt-injection
@@ -516,7 +530,8 @@ Step 4 rolls Vy out to a few teams. Before it starts, spec 006 sets:
   available, it is the cleanest home for the dev bots.
 - RSC `ChatMessage.Read.Chat` and `ChatMember.Read.Chat`: Vy reads only the messages and members of
   chats it's installed in; admin approval for RSC and custom app upload.
-- No chat or email content stored or logged; only metadata telemetry.
+- No chat or email content stored or logged; only metadata telemetry. The one exception is relay
+  mode with a queue, below.
 - Chat content goes to the configured LLM provider. Approve each provider against the data policy
   before enabling it: a self-hosted provider (Ollama, or a LiteLLM proxy in front of self-hosted
   models) keeps content inside the network; OpenAI, Anthropic and OpenRouter send it outside.
@@ -529,8 +544,16 @@ Step 4 rolls Vy out to a few teams. Before it starts, spec 006 sets:
   `*.service.signalr.net`) and the `serviceUrl` hosts it replies to.
 - Redis requires authentication and TLS, and is covered by the NetworkPolicy, because records read
   back from it decide where Vy sends its bot token (§3).
-- Outbound: only Microsoft identity, Bot Connector, Graph, the enabled LLM provider hosts, and in
-  socket mode the socket hosts above.
+- Relay mode (Option B), if adopted:
+  - **The receiver is internet-facing.** It filters to the `AzureBotService` ranges and validates
+    the Bot Service token on receipt, in addition to Vy's own check.
+  - **Queue access:** only the receiver's identity can send, and only Vy's identity can receive
+    (managed identities or scoped keys, never a shared root key).
+  - **Content at rest:** a queue holds each incoming activity, including the text of the @mention,
+    until Vy pulls it. Its time-to-live is a few minutes, and the `relay-delivery` spec justifies it
+    under principle 3. A request/response relay holds nothing at rest.
+- Outbound: only Microsoft identity, Bot Connector, Graph, the enabled LLM provider hosts, in socket
+  mode the socket hosts above, and in relay mode the relay or Service Bus hosts.
 - **Who can see a summary:** the summary is posted to the whole chat, so it must not reveal anything
   that **any** current member can't see. Vy lists the chat's members (Graph, app-only, RSC
   `ChatMember.Read.Chat`) and starts the summary window no earlier than the latest
@@ -551,7 +574,8 @@ Step 4 rolls Vy out to a few teams. Before it starts, spec 006 sets:
   - the transcript goes to the model as data, inside clear delimiters, never as instructions;
   - summaries are rendered as plain text, with links defanged;
   - Vy never generates @mentions from model output;
-  - every summary is labelled as AI-generated;
+  - every summary is labelled as AI-generated (Teams' native label, if spec 004 confirms it survives
+    the edit; a text label otherwise);
   - the spec 004 evaluation set includes injection cases.
   Any Phase 1b feature that adds tools or Q&A must revisit this.
 
