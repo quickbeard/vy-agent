@@ -50,7 +50,7 @@ The scanners that only CI runs can be run locally with the versions CI pins:
 
 ```bash
 trivy fs --scanners vuln,misconfig --severity HIGH,CRITICAL --exit-code 1 --skip-dirs .venv .
-uvx semgrep@1.178.0 scan --metrics=off --error \
+uvx semgrep@1.188.0 scan --metrics=off --error \
   --config p/default --config p/security-audit --config p/owasp-top-ten --config p/dockerfile .
 ```
 
