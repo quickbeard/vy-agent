@@ -29,7 +29,7 @@ one gets its own Spec-Kit spec.
 
 | Topic | Decision | Why |
 |---|---|---|
-| Agent framework | Microsoft 365 Agents SDK for Python | Vy must serve more than Teams (Outlook next), so the Teams-only Teams SDK is ruled out |
+| Agent framework | Microsoft 365 Agents SDK for Python | Vy must serve more than Teams (Outlook next), so the Teams-only Teams SDK is ruled out; socket mode therefore needs a custom host (§6) |
 | Language | Python 3.12, managed with `uv` | GA Agents SDK support; mature SDKs for every planned LLM provider |
 | Web framework | FastAPI (served by `uvicorn`) with the Agents SDK's `microsoft-agents-hosting-fastapi` | Official Agents SDK host (released together with the aiohttp host, same shared request pipeline and JWT middleware); Pydantic-native; room for health and admin endpoints |
 | LLM | Phase 1a: one OpenAI-compatible client for OpenAI, LiteLLM, OpenRouter and Ollama, with a per-profile choice of Chat Completions or the Responses API (always stateless). Anthropic, on its native client, in a later phase | All four speak the OpenAI APIs; the summarizer stays independent of any one provider (§4.1) |
@@ -173,7 +173,7 @@ delivery path. All of these options use the same application code. Only the deli
 |---|---|---|---|
 | A. HTTPS endpoint: public DNS and TLS at the network edge (DMZ, WAF or ingress), an IP filter for `AzureBotService` ranges, then Vy | Yes, filtered to Microsoft IPs and authenticated by JWT | All (Teams, Outlook, others) | GA; **Microsoft's recommendation for production** |
 | B. Azure-hosted receiver that puts requests on a Service Bus queue, which Vy pulls from | None | All | GA building blocks; a small Azure footprint |
-| C. Teams socket mode: Vy opens outbound WebSockets (one per region) to Teams' Agent Communication Service | None | **Teams only** | Public preview, recommended by Microsoft for development and testing; custom client (Microsoft's Python client exists only in the Teams SDK) |
+| C. Teams socket mode: Vy opens outbound WebSockets (one per region) to Teams' Agent Communication Service | None | **Teams only** | Public preview, recommended by Microsoft for development and testing; custom host built from the Teams SDK source (§6), because Microsoft's socket-mode client exists only in the Teams SDK |
 
 **Recommendation:** use **Option A in production wherever the network policy allows a filtered
 inbound endpoint**. It is GA, it is what Microsoft recommends for production, and it serves every
@@ -193,6 +193,19 @@ an HTTPS endpoint.** Socket mode can't cover them. So before Phase 2, Vy needs O
 case.
 
 ## 6. Socket-mode spike (timeboxed)
+
+**Why a custom socket mode:** Microsoft currently supports socket mode only in the **Teams SDK**
+(version 2.2.1 or later, for TypeScript, Python and .NET). The **Microsoft 365 Agents SDK**, which Vy
+uses so it can serve more channels than Teams, has no socket mode. So Vy builds its own socket-mode
+host from the Teams SDK's MIT-licensed Python source (`microsoft/teams.py`):
+- The transport is copied as it is. It doesn't depend on the Teams SDK: SignalR framing, connecting,
+  one socket per region, reconnects.
+- The one Teams SDK-specific file, `adapter.py`, is replaced by a Vy adapter that passes each message
+  to the Agents SDK.
+
+Microsoft documents the wire protocol so it can be implemented outside its SDKs, but it doesn't
+support custom clients. If socket mode lands in the Agents SDK later, Vy switches to it and deletes
+the copied code.
 
 **Goal:** prove or disprove that Vy, built on the Agents SDK, can receive Teams group-chat messages
 over socket mode in the target tenant. Also measure what running it would take.

@@ -6,7 +6,7 @@ action items and open questions. More Teams features (being defined) and Outlook
 
 - **Built with:** Python, FastAPI, the Microsoft 365 Agents SDK, and Microsoft Graph
 - **LLM:** any OpenAI-compatible provider (OpenAI, LiteLLM, OpenRouter, Ollama) over Chat Completions or the Responses API; Anthropic later
-- **Message delivery:** an HTTPS endpoint, Microsoft's recommendation for production, or Teams socket mode (public preview, Teams only, no inbound access needed), chosen with `VY_DELIVERY=http|socket`
+- **Message delivery:** an HTTPS endpoint, Microsoft's recommendation for production, or Teams socket mode (public preview, Teams only, no inbound access needed), chosen with `VY_DELIVERY=http|socket`. Microsoft ships socket mode only in the Teams SDK, so Vy builds its own socket-mode host for the Agents SDK from the Teams SDK's MIT-licensed source
 - **Runs on:** Kubernetes
 - **Developed with:** [Spec-Kit](https://github.com/github/spec-kit) (spec-driven development)
 
@@ -160,7 +160,7 @@ Each phase becomes its own pull request with a `feat:` message, for example `fea
 
 ### Spikes
 
-A spike such as spec 001 (the Teams socket-mode spike in [PLAN.md §6](PLAN.md#6-socket-mode-spike-timeboxed)) uses the same steps. Spec 001 tests whether Vy can receive Teams messages over socket mode with a newly created bot. Its result decides where socket mode is used: local development, and production only where the network policy rules out the recommended HTTPS endpoint. Two differences from a feature:
+A spike such as spec 001 (the Teams socket-mode spike in [PLAN.md §6](PLAN.md#6-socket-mode-spike-timeboxed)) uses the same steps. Spec 001 builds a prototype of Vy's custom socket-mode host (the Teams SDK's transport, copied, with a Vy adapter for the Agents SDK) and tests whether Vy can receive Teams messages over it with a newly created bot. Its result decides where socket mode is used: local development, and production only where the network policy rules out the recommended HTTPS endpoint. Two differences from a feature:
 - Its findings and the go/no-go decision go in `research.md`.
 - Its prototype code stays on its own branch and is not merged. Only the `specs/001-*` documents are merged.
 
