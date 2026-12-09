@@ -17,7 +17,7 @@ each, the Teams socket-mode spike, and the roadmap.
 
 ## Spec Kit workflow
 
-Features are built with [Spec Kit](https://github.com/github/spec-kit). Each step is a skill run inside a coding agent: Claude Code invokes them as `/speckit-<step>`, Codex CLI as `$speckit-<step>`. A human reviews every step's output in a pull request before the next step runs, and commits stay manual with the `type: summary` form.
+Features are built with [Spec Kit](https://github.com/github/spec-kit). Each step is a skill run inside a coding agent: Claude Code invokes them as `/speckit-<step>`, Codex CLI as `$speckit-<step>`. The steps of a feature are reviewed in three kinds of pull request: one for the spec, one for the design, and one per implementation phase. Commits stay manual with the `type: summary` form.
 
 ### One-time setup
 
@@ -37,10 +37,11 @@ Next, write the constitution on a fresh branch (`git switch -c docs/constitution
 
 ```text
 /speckit-constitution Security and privacy first (least privilege, RSC over tenant-wide permissions,
-no message content in logs, secrets only from the secret store, summaries never reveal content the
-requester cannot see); channel- and provider-agnostic core (channels, delivery modes and LLM
-providers are adapters); stateless by default; test-first for core logic; observable without
-content; simple and reversible.
+no message content in logs, secrets only from the secret store, summaries never reveal content that
+any recipient cannot see, chat content treated as untrusted input to the model); channel- and
+provider-agnostic core (channels, delivery modes and LLM providers are adapters); stateless by
+default (no chat content stored; metadata in Redis with TTLs is allowed); test-first for core logic;
+observable without content; simple and reversible.
 ```
 
 Commit as `docs: add constitution`, then open a PR and merge it. The constitution lives in `.specify/memory/constitution.md`. To change it later, open a pull request that also bumps its version.
@@ -67,32 +68,48 @@ The artifacts cross-reference each other with short ids:
 
 A task that says `(FR-006, R7)` implements that requirement following that research decision, which is how a reviewer traces any line of code back to the spec. The analyze step's report, which is printed rather than saved, numbers its findings by category: `I1` is the first inconsistency, `C1` the first coverage gap, `A1` the first ambiguity, `U1` underspecification, `D1` duplication.
 
-### Before every step: recreate the feature branch
+### Before every pull request: recreate the feature branch
 
-Pull requests are squash-merged and the branch is deleted on merge. That means **after every merge, the feature branch you were on no longer exists**, and the next step must not run on `main` or on a stale local branch. Before each step below, run:
+Pull requests are squash-merged and the branch is deleted on merge. That means **after every merge, the feature branch you were on no longer exists**, and the next pull request must not start on `main` or on a stale local branch. Before the design pull request and before each implementation phase, run:
 
 ```bash
 git switch main && git pull
 git switch -c 004-chat-summary
 ```
 
-Skipping this is the most common mistake. The symptoms: a step writes files on `main`, a push is rejected because the remote branch is gone, or a PR shows commits from an earlier step that was already merged. If `git status` does not show a clean tree on a branch that was just created from the latest `main`, stop and fix that first.
+Skipping this is the most common mistake. The symptoms: a step writes files on `main`, a push is rejected because the remote branch is gone, or a PR shows commits from an earlier pull request that was already merged. If `git status` does not show a clean tree on a branch that was just created from the latest `main`, stop and fix that first.
 
-The first step, specify, is the one exception: its git hook creates the branch for you.
+The spec pull request is the one exception: the specify step's git hook creates the branch for you.
 
 ### One feature, end to end
 
 The example is spec 004, chat summaries, from the backlog in [PLAN.md §7](PLAN.md#7-development-process-spec-kit). For another feature, use its own number, branch name, and description.
 
+| Pull request | Steps | Commit as |
+|---|---|---|
+| 1. Spec | specify, clarify | `docs: add chat summary spec (004)` |
+| 2. Design | plan, checklist, tasks, analyze | `docs: design chat summary (004)` |
+| 3 and on. Implementation | implement, one phase per pull request; converge at the end | `feat: <what the phase delivers> (004, phases N-M)` |
+
+#### Pull request 1: the spec
+
 **1. Specify.** Describe the feature in one paragraph. The git extension creates the numbered branch, and the skill writes `specs/004-chat-summary/spec.md` plus a spec quality checklist, `checklists/requirements.md`.
 
 ```text
 /speckit-specify Chat summaries in Teams group chats. When a user @mentions Vy with "summarize",
-Vy acknowledges at once (within the HTTPS or socket-mode deadline), fetches the chat's messages
-from Microsoft Graph (RSC ChatMessage.Read.Chat, last 24 hours by default), drops system messages
-and its own, and posts a summary with key points, decisions, action items with owners, and open
-questions. Long chats are summarized in chunks through the LLMProvider interface (spec 003). Out of
-scope: custom time windows and commands (spec 005), Teams channels, storing chat content.
+Vy acknowledges at once (within the HTTPS or socket-mode deadline), posts "Working on it…", and
+fetches the chat's messages from Microsoft Graph (RSC ChatMessage.Read.Chat, last 24 hours by
+default), starting no earlier than what every current member can see. It drops system messages and
+its own, summarizes through the LLMProvider interface (spec 003), with the transcript passed as
+delimited data, and replaces "Working on it…" with a plain-text summary labelled as AI-generated:
+key points, decisions, action items with owners, open questions. Out of scope: custom time windows
+and commands (spec 005), Teams channels, meeting chats, storing chat content.
+```
+
+**2. Clarify** (optional). Asks up to five questions about underspecified areas and writes the answers back into `spec.md` under a `## Clarifications` section. For chat summaries, expect questions such as the summary language and what to do when a member's visible history can't be read.
+
+```text
+/speckit-clarify
 ```
 
 Review `spec.md`, then commit and open the PR:
@@ -102,33 +119,28 @@ git add specs && git commit -m "docs: add chat summary spec (004)"
 git push -u origin 004-chat-summary && gh pr create --base main
 ```
 
-Merge it. **Recreate the branch** before step 2.
+Merge it. **Recreate the branch** before pull request 2.
 
-**2. Clarify** (optional gate). Asks up to five questions about underspecified areas and writes the answers back into `spec.md` under a `## Clarifications` section. For chat summaries, expect questions such as the summary language and members who joined without chat history.
+#### Pull request 2: the design
 
-```text
-/speckit-clarify
-```
-
-Commit as `docs: clarify chat summary spec (004)`, open a PR, merge. **Recreate the branch** before step 3.
+Run the four steps on the same branch, reviewing each output as you go, then open one pull request for all of them.
 
 **3. Plan.** Reads the spec and the constitution and writes `plan.md`, `research.md`, `data-model.md`, `contracts/`, and `quickstart.md`. Check that the plan's Constitution Check names the principles it touches. Give the technical choices from [PLAN.md](PLAN.md) as the argument:
 
 ```text
 /speckit-plan Python 3.12 with uv; FastAPI with microsoft-agents-hosting-fastapi; delivery through
 the http/socket abstraction from spec 002; Graph via httpx with MSAL app-only tokens; the
-LLMProvider interface from spec 003; tiktoken for budgeting; pytest, respx.
+LLMProvider interface from spec 003; Redis for locks and rate limits; tiktoken for budgeting;
+pytest, respx; an evaluation set of synthetic transcripts.
 ```
 
-Commit as `docs: plan chat summary (004)`, PR, merge. **Recreate the branch** before step 4.
-
-**4. Checklist** (optional gate). Writes `checklists/<domain>.md`: questions that test whether the requirements in one focus area are complete, clear, and consistent, not whether the code works. Name the focus area in the argument; the skill may ask up to five scoping questions first. This file is separate from the `checklists/requirements.md` that specify wrote.
+**4. Checklist** (optional). Writes `checklists/<domain>.md`: questions that test whether the requirements in one focus area are complete, clear, and consistent, not whether the code works. Name the focus area in the argument; the skill may ask up to five scoping questions first. This file is separate from the `checklists/requirements.md` that specify wrote.
 
 ```text
-/speckit-checklist security: Graph permissions, data handling, logging, and what a summary may reveal
+/speckit-checklist security: Graph permissions, who can see a summary, prompt injection, data handling, logging
 ```
 
-The skill leaves every item unchecked. Review each one and tick it once the spec and plan satisfy it; where they do not, fix `spec.md` or `plan.md` in the same PR. Leave nothing open: implement stops and asks before it starts when any checklist item is unchecked. Commit as `docs: add chat summary security checklist (004)`, PR, merge. **Recreate the branch** before step 5.
+The skill leaves every item unchecked. Review each one and tick it once the spec and plan satisfy it; where they do not, fix `spec.md` or `plan.md` before the pull request. Leave nothing open: implement stops and asks before it starts when any checklist item is unchecked.
 
 **5. Tasks.** Writes `tasks.md`: setup, foundational, one phase per user story, polish, with `[P]` on tasks that can run in parallel.
 
@@ -136,13 +148,15 @@ The skill leaves every item unchecked. Review each one and tick it once the spec
 /speckit-tasks
 ```
 
-Commit as `docs: add chat summary tasks (004)`, PR, merge. **Recreate the branch** before step 6.
-
-**6. Analyze** (optional gate). Read-only cross-check of spec, plan, and tasks: coverage gaps, contradictions, constitution conflicts. Fix what it finds by editing the files, then commit as `docs: reconcile spec, plan, and tasks after analysis (004)`, PR, merge. **Recreate the branch** before step 7.
+**6. Analyze** (optional). Read-only cross-check of spec, plan, and tasks: coverage gaps, contradictions, constitution conflicts. Fix what it finds by editing the files.
 
 ```text
 /speckit-analyze
 ```
+
+Commit as `docs: design chat summary (004)`, open the PR, merge. **Recreate the branch** before the first implementation phase.
+
+#### Pull request 3 and on: implementation, one phase each
 
 **7. Implement.** Works through `tasks.md` phase by phase, ticking tasks as they pass. Stop at a phase checkpoint to review and ship, then continue:
 
@@ -152,7 +166,7 @@ Commit as `docs: add chat summary tasks (004)`, PR, merge. **Recreate the branch
 
 Each phase becomes its own pull request with a `feat:` message, for example `feat: Graph history fetch and transcript building (004, phases 1-2)`. After it merges, **recreate the branch** before continuing with the next phase. Before the PR, run `uv run pytest`, `uv run ruff check .`, `uv run ruff format --check .`, and `uv run pyright`, and check that phase's checkpoint in `tasks.md`.
 
-**8. Converge.** After the last phase, compares the code against the spec, plan, and tasks and appends any unbuilt work to `tasks.md` so one more implement pass can finish it. Repeat implement and converge until converge reports `Converged`.
+**8. Converge.** After the last phase, compares the code against the spec, plan, and tasks and appends any unbuilt work to `tasks.md` so one more implement pass can finish it. Repeat implement and converge until converge reports `Converged`; the last pass goes in the final implementation pull request.
 
 ```text
 /speckit-converge
@@ -160,9 +174,11 @@ Each phase becomes its own pull request with a `feat:` message, for example `fea
 
 ### Spikes
 
-A spike such as spec 001 (the Teams socket-mode spike in [PLAN.md §6](PLAN.md#6-socket-mode-spike-timeboxed)) uses the same steps. Spec 001 builds a prototype of Vy's custom socket-mode host (the Teams SDK's transport, copied, with a Vy adapter for the Agents SDK) and tests whether Vy can receive Teams messages over it with a newly created bot. Its result decides where socket mode is used: local development, and production only where the network policy rules out the recommended HTTPS endpoint. Two differences from a feature:
-- Its findings and the go/no-go decision go in `research.md`.
-- Its prototype code stays on its own branch and is not merged. Only the `specs/001-*` documents are merged.
+A spike such as spec 001 (the Teams socket-mode spike in [PLAN.md §6](PLAN.md#6-socket-mode-spike-timeboxed)) doesn't use the full loop. It produces a **one-page research note**, `specs/001-socket-mode-spike/research.md`, written by hand or with the agent and merged in a single pull request (`docs: add socket-mode spike findings (001)`). Creating it under `specs/` keeps Spec Kit's numbering, so the next spec is 002.
+
+Spec 001 runs in full only if the infrastructure and security owners rule out a filtered inbound endpoint; otherwise Vy uses the HTTPS endpoint Microsoft recommends, and the note records only the cheap checks. When it runs in full:
+- **Stage 1:** the unmodified Teams SDK for Python and a newly created socket-mode bot answer the cheap questions first (is socket mode enabled for the tenant, do group-chat @mentions arrive over the socket).
+- **Stage 2:** only if stage 1 passes, a prototype of Vy's custom socket-mode host (the Teams SDK's transport, copied, with a Vy adapter for the Agents SDK). The prototype stays on its own branch and is never merged.
 
 ### Codex CLI
 

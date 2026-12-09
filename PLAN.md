@@ -32,10 +32,11 @@ one gets its own Spec-Kit spec.
 | Agent framework | Microsoft 365 Agents SDK for Python | Vy must serve more than Teams (Outlook next), so the Teams-only Teams SDK is ruled out; socket mode therefore needs a custom host (§6) |
 | Language | Python 3.12, managed with `uv` | GA Agents SDK support; mature SDKs for every planned LLM provider |
 | Web framework | FastAPI (served by `uvicorn`) with the Agents SDK's `microsoft-agents-hosting-fastapi` | Official Agents SDK host (released together with the aiohttp host, same shared request pipeline and JWT middleware); Pydantic-native; room for health and admin endpoints |
-| LLM | Phase 1a: one OpenAI-compatible client for OpenAI, LiteLLM, OpenRouter and Ollama, with a per-profile choice of Chat Completions or the Responses API (always stateless). Anthropic, on its native client, in a later phase | All four speak the OpenAI APIs; the summarizer stays independent of any one provider (§4.1) |
+| LLM | Phase 1a: one OpenAI-compatible client (the `openai` SDK) for OpenAI, LiteLLM, OpenRouter and Ollama, with a per-profile choice of Chat Completions or the Responses API (always stateless). Anthropic, on its native SDK, in a later phase | All four speak the OpenAI APIs, and the `openai` SDK supports both natively, so no framework layer is needed for one stateless call; the summarizer stays independent of any one provider (§4.1) |
 | Chat history | Fetched on demand from Microsoft Graph (`GET /chats/{id}/messages`) with the RSC permission `ChatMessage.Read.Chat` | No chat data stored; includes messages from before Vy joined |
 | Hosting | Kubernetes | The cluster has outbound internet access; inbound access depends on the delivery option (§5) |
-| Message delivery | **HTTPS endpoint** in production where the network policy allows inbound traffic, as Microsoft recommends. Where it does not, Teams socket mode or a queue relay, decided by the socket-mode spike (§5, §6). Socket mode also for local development, if the spike succeeds | HTTPS delivery is GA and serves every channel; socket mode is a Teams-only public preview that needs no inbound access |
+| Shared state | Redis, metadata only: activity IDs for deduplication, rate-limit counters, per-chat locks, all with TTLs | Vy runs 2–4 pods, so guard rails and deduplication must be shared; no chat content is stored |
+| Message delivery | Settled in step 0 (§9) by the infrastructure and security owners. If a filtered inbound endpoint is allowed: **HTTPS endpoint**, as Microsoft recommends for production. If not: Teams socket mode or a queue relay, decided by the socket-mode spike (§5, §6) | HTTPS delivery is GA and serves every channel; socket mode is a Teams-only public preview that needs no inbound access |
 | Development process | Spec-Kit, one spec per feature (§7) | Specs, plans and tasks are reviewed before code |
 
 ## 3. Architecture
@@ -50,8 +51,8 @@ one gets its own Spec-Kit spec.
 │            (socket mode; Teams only) ◄───────┼─── WSS ────┤  │   region (amer, emea, apac)     │
 │             activities flow back down ───────┼───────────►│  │                                 │
 │                                              │            │  ├─ summarize pipeline             │
-│ Bot Connector (replies, serviceUrl) ◄────────┼── HTTPS ───┤  └─ LLMProvider interface          │
-│ Microsoft Graph (chat history)      ◄────────┼── HTTPS ───┤                                    │
+│ Bot Connector (replies, serviceUrl) ◄────────┼── HTTPS ───┤  ├─ LLMProvider interface          │
+│ Microsoft Graph (chat history)      ◄────────┼── HTTPS ───┤  └─ Redis: metadata only           │
 └──────────────────────────────────────────────┘            └─────────────────┬──────────────────┘
                                                                               │ HTTPS outbound
                                                                               ▼
@@ -75,19 +76,30 @@ Flow of one request:
 1. A user posts `@vy summarize the last 2 days` in a group chat.
 2. The activity reaches Vy: as an HTTPS POST from Azure Bot Service (HTTPS mode), or as an
    envelope on a socket Vy opened to ACS (socket mode).
-3. Vy acknowledges at once (an HTTP response, or a reply frame on the socket) and sends a typing
-   indicator (streaming isn't available in group chats).
+3. Vy acknowledges at once (an HTTP response, or a reply frame on the socket) and posts a short
+   "Working on it…" message to the chat. Microsoft's documentation says streaming works in one-on-one
+   chats only; recheck this when spec 004 starts.
 4. In a background task, Vy fetches chat messages from Graph (paged, filtered by time) and cleans
    them up: HTML to text, system messages and Vy's own messages dropped, mentions resolved,
-   attachments shown as placeholders.
-5. Vy builds a transcript and summarizes it through the configured LLM provider. If the transcript
-   is too long, Vy summarizes it in chunks, then combines the chunk summaries.
-6. Vy posts the summary back to the chat as a proactive message, over outbound HTTPS to the
-   activity's `serviceUrl` in both modes: key points, decisions, action items with owners, open
-   questions.
+   attachments shown as placeholders. The window never starts before the latest
+   `visibleHistoryStartDateTime` among the chat's current members, because everyone in the chat
+   sees the summary (§10).
+5. Vy builds a transcript and summarizes it through the configured LLM provider, passing the
+   transcript as delimited data, never as instructions (§10). If the transcript is too long, Vy
+   summarizes it in chunks, then combines the chunk summaries.
+6. Vy replaces the "Working on it…" message with the summary (or an error), over outbound HTTPS
+   to the activity's `serviceUrl` in both modes: key points, decisions, action items with owners,
+   open questions, rendered as plain text with links defanged and labelled as AI-generated.
 
 Acknowledging first and replying later is required: Bot Service waits about 15 s for an answer,
 and in socket mode the reply frame must arrive within the envelope's `deadlineMs` (25 s today).
+
+Because the summary is built in the background, a pod restart must not lose it silently:
+- every summary has a hard timeout, after which the "Working on it…" message is replaced with an
+  error;
+- on `SIGTERM`, a pod stops taking new messages and finishes in-flight summaries within the
+  termination grace period;
+- the "Working on it…" message means a user can always tell a lost request from a slow one.
 
 ## 4. Tech stack
 
@@ -96,25 +108,27 @@ and in socket mode the reply frame must arrive within the envelope's `deadlineMs
 | Web and agent runtime | `fastapi`, `uvicorn`, `microsoft-agents-hosting-core`, `microsoft-agents-hosting-fastapi`, `microsoft-agents-hosting-teams`, `microsoft-agents-authentication-msal`, `microsoft-agents-activity` |
 | Socket mode (if adopted) | Transport ported from Microsoft's MIT-licensed `microsoft/teams.py` (`socket_mode/`, which depends on `websockets`, `httpx2` and `pydantic`), plus a Vy-owned adapter (§6) |
 | Graph | `httpx` with MSAL client-credentials tokens (app-only, RSC) |
-| LLM | LangChain chat models: `langchain-openai` (`ChatOpenAI` through `init_chat_model`) for every OpenAI-compatible provider, behind Vy's `LLMProvider` interface (§4.1); `langchain-anthropic` later; `tiktoken` for token budgeting, with a safety margin for non-OpenAI models |
+| LLM | The `openai` SDK (`AsyncOpenAI`) for every OpenAI-compatible provider, behind Vy's `LLMProvider` interface (§4.1); the `anthropic` SDK later; `tiktoken` for token budgeting, with a safety margin for non-OpenAI models, and its encoding files baked into the image (`TIKTOKEN_CACHE_DIR`), because it otherwise downloads them on first use |
 | Config and secrets | `pydantic-settings`; secrets from Kubernetes Secrets or the cluster's secret manager |
+| Shared state | Redis (metadata only, with TTLs): deduplication, rate limits, per-chat locks |
 | Observability | `structlog` and OpenTelemetry; metadata only, never message content |
 | Tests and code quality | `pytest`, `pytest-asyncio`, `respx`; `ruff` (lint and format), `pyright` (types) |
-| Packaging and deployment | Docker image, Kubernetes manifests (Deployment, Service, NetworkPolicy, PodDisruptionBudget) |
+| Packaging and deployment | Docker image, Kubernetes manifests (Deployment with a termination grace period longer than the summary timeout, Service, NetworkPolicy, PodDisruptionBudget), Redis |
 | Identity | Single-tenant Entra app registration and bot registration; separate registrations for dev, staging and production |
 | Dev tooling | Spec-Kit (`specify` CLI) with Claude Code; Microsoft 365 Agents Toolkit for app packaging; Teams CLI (`@microsoft/teams.cli` 3.1.0 or later) to create socket-mode bots and switch a bot's delivery mode |
 
 ### 4.1 LLM providers
 
 The summarizer talks to one small interface, `LLMProvider` (for example `complete(messages, *, max_tokens) -> text`
-plus a token-count helper), never to a vendor client directly. Behind it, the model is a LangChain
-chat model, built from the provider settings with `init_chat_model`.
+plus a token-count helper), never to a vendor client directly. Behind it sits the vendor's own SDK, with no framework layer:
+for one stateless call, a framework adds a dependency without adding capability. LangChain or
+another framework can come later if a feature needs tools or agents.
 
 **Phase 1a: every OpenAI-compatible provider.** OpenAI, LiteLLM, OpenRouter and Ollama share **one
-client**: `init_chat_model("openai:<model>", base_url=..., api_key=..., use_responses_api=...)`, which
-gives a `ChatOpenAI`. Each provider is a **preset** of defaults on that client, not a separate
-adapter. OpenRouter also goes through `ChatOpenAI` rather than a dedicated OpenRouter client,
-so it gets the same API switch as the others. Both APIs return the same LangChain message, so the
+client**: the `openai` SDK's `AsyncOpenAI(base_url=..., api_key=...)`, wrapped in one
+`OpenAICompatibleProvider`. Each provider is a **preset** of defaults on that client, not a separate
+adapter. `VY_LLM_API` picks the call: `client.chat.completions.create(...)` or
+`client.responses.create(...)`. The provider turns either response into plain text, so the
 summarizer never knows which one ran.
 
 Configuration:
@@ -139,26 +153,31 @@ fully support. The Responses API is one setting away wherever it is needed.
 
 Rules:
 1. **Responses API calls are stateless:** every call sends the full message history, with
-   `store=False` and no `previous_response_id` (LangChain's `use_previous_response_id` stays off).
+   `store=False` and no `previous_response_id`.
    OpenRouter and Ollama accept only this form, and it avoids a known failure where a
    server answers a first message and refuses later ones. For OpenAI reasoning models in multi-turn
    use, request `reasoning.encrypted_content` to carry reasoning without server-side storage
    (summaries are a single call, so this matters only for later features).
-2. **Minimal parameters:** model, output-token limit, timeout, retries. LangChain maps the token limit
-   to each API's own name. No `temperature`, which some reasoning models reject.
+2. **Minimal parameters:** model, output-token limit, timeout, retries. The provider sends the token
+   limit under each API's own name (`max_completion_tokens` for Chat Completions, `max_output_tokens`
+   for the Responses API). No `temperature`, which some reasoning models reject.
 3. **Per-model limits:** context window and output-token limit are configured per model (chunk sizes
    depend on them); Ollama's default context size (`num_ctx`) is often far below the model's maximum.
 4. **Key safety:** a key is only ever sent to the base URL its profile names, or to the
    preset's own address when none is named, never to an address picked up from other environment
    variables.
-5. **Startup check:** at startup, and whenever the provider settings change, Vy sends a tiny
-   **two-turn** request with the chosen API. A server that only handles a single turn fails at once,
-   with a message to switch `VY_LLM_API` to `chat`, instead of failing in production.
-6. **Tests:** a local stub serving both `/v1/chat/completions` and `/v1/responses`, and the LLM
-   tests parametrized over `chat` and `responses`.
+5. **Provider check, never a gate:** at startup, and whenever the provider settings change, Vy
+   sends a tiny **two-turn** request with the chosen API. A failure doesn't stop the pod or fail
+   readiness, since an LLM outage during a deploy would otherwise crash-loop the pods and, in socket
+   mode, drop Teams messages. It is reported as a degraded health status, a metric and a log line
+   (suggesting `VY_LLM_API=chat` when only the first turn worked), and requests get a clear "the
+   model is unavailable" reply.
+6. **Tests, in two tiers:** every preset is tested under both APIs against a local stub serving
+   `/v1/chat/completions` and `/v1/responses`. Only the provider that will run in production is
+   also tested end to end; the other presets are documented as stub-tested.
 
-**Later phase: Anthropic.** A native client (`langchain-anthropic`, on the official `anthropic` SDK),
-not an OpenAI-compatible shim, so Claude-specific features (adaptive thinking, effort, prompt caching,
+**Later phase: Anthropic.** A second `LLMProvider` on the official `anthropic` SDK, not an
+OpenAI-compatible shim, so Claude-specific features (adaptive thinking, effort, prompt caching,
 refusal handling) stay available.
 
 **Data policy:** sending chat content to a cloud provider is a decision per provider (§10). Ollama,
@@ -178,8 +197,15 @@ delivery path. All of these options use the same application code. Only the deli
 **Recommendation:** use **Option A in production wherever the network policy allows a filtered
 inbound endpoint**. It is GA, it is what Microsoft recommends for production, and it serves every
 channel. If the policy forbids inbound traffic, the spike (§6) decides between Option C for Teams
-and Option B. If the spike shows socket mode works, it is also the easiest way to run Vy in local
-development: it replaces tunnels.
+and Option B. The infrastructure and security owners answer the inbound question in step 0
+(§9), before the spike starts.
+
+Option B, if chosen, needs two things settled:
+- A queue can't return an immediate answer, so card actions and sign-in or token exchange (invoke
+  activities) must be answered by the receiver itself, or by a request/response relay. This doesn't
+  affect Phase 1a, where @mentions are acknowledged and answered proactively.
+- The receiver forwards the `Authorization` header and the body unchanged, and Vy validates the Bot
+  Service token itself, end to end. The receiver alone isn't trusted.
 
 What socket mode means in production, from Microsoft's documentation:
 - Messages aren't queued or retried. If no socket is connected in a region, messages from that
@@ -207,19 +233,34 @@ Microsoft documents the wire protocol so it can be implemented outside its SDKs,
 support custom clients. If socket mode lands in the Agents SDK later, Vy switches to it and deletes
 the copied code.
 
+**Precondition:** the step 0 answer on inbound traffic (§9).
+- **A filtered inbound endpoint is allowed:** production uses Option A. The port isn't started:
+  maintaining about 2,100 lines of a preview transport only to avoid tunnels in local development
+  isn't worth it. Spec 001 shrinks to the stage 1 checks, recorded as a one-page note, so socket
+  mode stays an option for later.
+- **Inbound traffic is forbidden:** the full spike below runs.
+
 **Goal:** prove or disprove that Vy, built on the Agents SDK, can receive Teams group-chat messages
 over socket mode in the target tenant. Also measure what running it would take.
 
-**Timebox:** 5 working days. The result is a findings report and a go/no-go recommendation. It is
-not production code.
+**Timebox:** 5 working days. The result is a one-page research note with a go/no-go
+recommendation. It is not production code.
 
-**Design:**
+**Stage 1: cheap checks first (about half a day, before porting anything):**
 - Create a new dev bot in socket mode (`teams app create --messaging-mode socket`, Teams CLI 3.1.0
   or later), because socket mode is only available for newly created bots.
+- Run the **unmodified Teams SDK for Python** (`microsoft-teams-apps` 2.2.1 or later, with
+  `App(socket_mode=True)`) against it, and answer questions 1 and 2 below. If either fails, stop:
+  the port is not needed.
+- On day 1, ask Microsoft question 3. Microsoft's setup documentation says the delivery mode is a
+  setting on the bot registration, and that with socket mode on, Teams activities arrive only over
+  sockets, not at the messaging endpoint. It doesn't say what happens to other channels.
+
+**Stage 2: the custom host (the rest of the timebox, only if stage 1 passes):**
 - Port the transport-only modules of `microsoft/teams.py` `packages/apps/src/microsoft_teams/apps/socket_mode/`
   (`signalr.py`, `negotiate.py`, `connection.py`, `geo_socket.py`, `transport.py`, `types.py`,
   `envelope.py`, about 2,100 lines, MIT) into `vy/delivery/socket_mode/`. Keep Microsoft's copyright
-  notice and pin the source commit.
+  notice and pin the source commit (upstream last changed on 2026-12-08, `9ecc2c9`).
 - Write a Vy-owned adapter (about 150 lines) to replace `adapter.py`. For each envelope it validates
   `payload` into an Agents SDK `Activity` and builds a `ClaimsIdentity` (`aud`/`appid` = bot app ID,
   `serviceurl` from the activity). It then calls `adapter.process_activity(claims, activity, agent.on_turn)`
@@ -247,16 +288,16 @@ not production code.
 
 **Exit criteria:**
 - Go: questions 1, 2 and 4 pass, and the reconnect behaviour is acceptable for a pilot. Socket mode
-  is then used for local development and testing. In production it is used for Teams only where the
-  network policy forbids an inbound endpoint, with the preview risk accepted by the security owners;
-  otherwise production uses Option A, as Microsoft recommends. Option A or B is still needed for
-  Outlook and as a fallback.
-- No-go: any of 1, 2 or 4 fails, or question 3 makes mixed delivery impossible. Option A (or B, if
-  inbound traffic isn't allowed) is then used for all channels; the choice goes to the
-  infrastructure and security owners.
+  is then used for Teams in production (the full spike only runs when inbound traffic is forbidden),
+  with the preview risk accepted by the security owners, and for local development. Option B is
+  still needed for Outlook and as a fallback.
+- No-go: any of 1, 2 or 4 fails. Option B is then used for all channels.
+- If question 3 shows that one bot registration can't mix socket mode (Teams) and HTTPS (Outlook),
+  that is a finding, not a no-go: a second bot registration for Outlook is a workable fallback, at
+  the cost of two app identities.
 
-**Deliverables:** `specs/001-socket-mode-spike/` (spec, plan, tasks, research findings), a
-throwaway branch with the prototype, and a decision record added to this plan.
+**Deliverables:** a one-page research note in `specs/001-socket-mode-spike/research.md`, a throwaway
+branch with the prototype (never merged), and a decision record added to this plan.
 
 ## 7. Development process: Spec-Kit
 
@@ -277,29 +318,37 @@ This adds `.specify/` (templates, scripts, constitution) and Claude Code skills 
 **Constitution** (`/speckit-constitution`). Proposed principles:
 1. **Security and privacy first:** least-privilege permissions (RSC over tenant-wide permissions),
    no message content in logs, secrets only from the secret store, a summary never reveals content
-   the requester can't see.
+   that any recipient can't see, and chat content is treated as untrusted input to the model.
 2. **Channel- and provider-agnostic core:** summarization and business logic never depend on a
    channel, delivery mode, or LLM vendor; channels, transports and LLM providers are adapters.
-3. **Stateless by default:** no chat data stored unless a spec justifies it.
+3. **Stateless by default:** no chat content stored unless a spec justifies it. Shared metadata
+   (IDs, counters, locks) in Redis, with TTLs, is allowed.
 4. **Test-first for core logic:** preprocessing, chunking, prompt assembly and command parsing have
    unit tests before implementation; Graph and LLM providers are mocked at the HTTP layer.
 5. **Observable:** every request is traceable by IDs, latency and token counts, without content.
 6. **Simple and reversible:** prefer configuration switches (`VY_DELIVERY`, model name) over forks;
    record notable decisions in this plan.
 
-**Per-feature loop**, run in Claude Code. Each step's output is reviewed and merged in its own pull
-request before the next step runs:
+**Per-feature loop**, run in Claude Code. The steps are grouped into two document pull requests,
+then one pull request per implementation phase:
 
 ```text
+# Pull request 1: the spec
 /speckit-specify  <what and why>
 /speckit-clarify                 # optional: resolve open questions in the spec
+
+# Pull request 2: the design
 /speckit-plan     <tech choices for this feature>
 /speckit-checklist <focus area>  # optional: check requirement quality, e.g. security
 /speckit-tasks
 /speckit-analyze                 # optional: cross-check spec, plan and tasks
-/speckit-implement               # one pull request per phase
+
+# One pull request per implementation phase
+/speckit-implement
 /speckit-converge                # repeat implement/converge until "Converged"
 ```
+
+A spike doesn't need the full loop: a one-page research note is enough (§6).
 
 The full routine (branch recreation after each squash merge, commit messages, quality gates, and a
 worked example) is in the README's [Spec Kit workflow](README.md#spec-kit-workflow) section, the
@@ -309,12 +358,12 @@ backbone every feature follows.
 
 | # | Spec | Summary |
 |---|---|---|
-| 001 | `socket-mode-spike` | Timeboxed spike from §6; findings and a delivery decision |
-| 002 | `bot-foundation` | FastAPI app with the Agents SDK, config, delivery abstraction (`http`/`socket`), command routing that later Teams features plug into, health endpoint, logging, Teams app manifest with RSC, dev bot registration |
-| 003 | `llm-providers` | `LLMProvider` interface; one OpenAI-compatible client with presets for OpenAI, LiteLLM, OpenRouter and Ollama; Chat Completions or Responses API per profile (stateless); per-model limits; startup check; stub-based tests over both APIs (§4.1) |
-| 004 | `chat-summary` | @mention handler, Graph history fetch, preprocessing, summarization through `LLMProvider` with chunking, acknowledge then reply proactively |
-| 005 | `summary-commands` | Time windows (`last 3 days`), last N messages, `help`, default scope, guard rails (caps, rate limit, one summary per chat at a time) |
-| 006 | `deployment` | Docker image, Kubernetes manifests, secrets, CI, delivery path from the spike decision (HTTPS ingress, or socket mode with at least 2 and at most 4 pods), staging and production bots, observability |
+| 001 | `socket-mode-spike` | Timeboxed spike from §6, only in full if inbound traffic is forbidden; a one-page research note and a delivery decision |
+| 002 | `bot-foundation` | FastAPI app with the Agents SDK, config, delivery abstraction (`http`/`socket`), command routing that later Teams features plug into, Redis for deduplication on activity `id`, graceful shutdown on `SIGTERM`, health endpoint, logging, Teams app manifest with the RSC permissions `ChatMessage.Read.Chat` and `ChatMember.Read.Chat`, dev bot registration; ends with a **walking skeleton**: an echo bot through the real delivery path in staging |
+| 003 | `llm-providers` | `LLMProvider` interface; one OpenAI-compatible client (`openai` SDK) with presets for OpenAI, LiteLLM, OpenRouter and Ollama; Chat Completions or Responses API per profile (stateless); per-model limits; a provider check that reports but never gates; stub tests for every preset over both APIs, end-to-end tests for the production provider (§4.1) |
+| 004 | `chat-summary` | @mention handler, "Working on it…" message replaced by the result, hard timeout, Graph history fetch clamped to what every member can see, preprocessing, prompt-injection handling (§10), summarization through `LLMProvider` with chunking; an **evaluation set** of synthetic transcripts with expected key points, decisions and action-item owners, including injection cases |
+| 005 | `summary-commands` | Time windows (`last 3 days`), last N messages, `help`, default scope, guard rails shared through Redis (caps, rate limit, one summary per chat at a time) |
+| 006 | `deployment` | Production hardening of the walking skeleton from spec 002: Docker image with `tiktoken` encodings baked in, Kubernetes manifests, Redis, secrets, CI, the delivery path from step 0 and the spike (HTTPS ingress, or socket mode with at least 2 and at most 4 pods), production bot, observability |
 | TBD | `anthropic-provider` | Later phase: Anthropic on its native client (§4.1) |
 | TBD | Phase 1b Teams features | To be added after feedback; one spec per feature |
 | TBD | `outlook-channel` | Phase 2: Outlook (see §8), after the Teams features |
@@ -328,8 +377,8 @@ Starts after the Teams features ship: Phase 1a and the Phase 1b features still t
 Its shape is settled in `/speckit-specify` and `/speckit-clarify` for the Outlook spec. Questions to
 settle there:
 - **Interaction model:** do users email or CC Vy (a mailbox through Azure Bot Service's email
-  channel), or use Vy inside Outlook as a Microsoft 365 app? Check what the Agents SDK and Azure Bot
-  Service currently support before deciding.
+  channel), or use Vy inside Outlook as a Microsoft 365 app? Step 0 records what the Agents SDK and
+  Azure Bot Service support today; the spec decides.
 - **Data access:** which Graph mail permissions are needed (scoped as narrowly as possible, for
   example application access policies limited to Vy's mailbox) and what summary of an email thread
   looks like.
@@ -343,19 +392,20 @@ should mostly add a channel adapter and a mail-history source.
 
 | Step | Work | Output |
 |---|---|---|
-| 0 | Spec-Kit init, constitution, dev Entra app and bot registration (a new bot, so socket mode is available), test group chat | `.specify/`, constitution, working dev bot |
-| 1 | Spec 001: socket-mode spike | Findings and delivery decision |
-| 2 | Specs 002–005: foundation, OpenAI-compatible LLM providers, chat summaries (Phase 1a) | Vy summarizing in a test chat with any OpenAI-compatible provider |
-| 3 | Spec 006: deploy to staging, then production; pilot with a few teams | Vy live in Teams |
-| 4 | Anthropic provider spec | Anthropic selectable by configuration |
-| 5 | Phase 1b: further Teams features (specs added after feedback); order against step 4 to be decided | To be defined |
-| 6 | Outlook spec (Phase 2) | Vy in Outlook |
+| 0 | Spec-Kit init and constitution; dev Entra app and a new bot registration (so socket mode is available); test group chat. **Decisions and checks:** the infrastructure and security owners say whether a filtered inbound endpoint is allowed; the M365 admin confirms RSC consent and custom app upload; record what Outlook supports today | `.specify/`, constitution, working dev bot, the inbound-policy answer |
+| 1 | Spec 001: socket-mode spike (in full only if inbound traffic is forbidden) | Research note and delivery decision |
+| 2 | Spec 002: bot foundation, ending with the walking skeleton in staging | Echo bot reachable through the real delivery path; consent, app upload and network rules proven early |
+| 3 | Specs 003–005: OpenAI-compatible LLM providers, chat summaries, commands (Phase 1a) | Vy summarizing in a test chat with any OpenAI-compatible provider |
+| 4 | Spec 006: production hardening, then production; pilot with a few teams | Vy live in Teams |
+| 5 | Anthropic provider spec | Anthropic selectable by configuration |
+| 6 | Phase 1b: further Teams features (specs added after feedback); order against step 5 to be decided | To be defined |
+| 7 | Outlook spec (Phase 2) | Vy in Outlook |
 
 ## 10. Security and compliance
 
 - Single-tenant app registrations; separate identities per environment.
-- RSC `ChatMessage.Read.Chat`: Vy reads only chats it's installed in; admin approval for RSC and
-  custom app upload.
+- RSC `ChatMessage.Read.Chat` and `ChatMember.Read.Chat`: Vy reads only the messages and members of
+  chats it's installed in; admin approval for RSC and custom app upload.
 - No chat or email content stored or logged; only metadata telemetry.
 - Chat content goes to the configured LLM provider. Approve each provider against the data policy
   before enabling it: a self-hosted provider (Ollama, or a LiteLLM proxy in front of self-hosted
@@ -367,17 +417,37 @@ should mostly add a channel adapter and a mail-history source.
   hosts (`*.botapi.skype.com`, `*.service.signalr.net`) and the `serviceUrl` hosts it replies to.
 - Outbound: only Microsoft identity, Bot Connector, Graph, the enabled LLM provider hosts, and in
   socket mode the socket hosts above.
-- Privacy edge case: members added to a chat without history must not get summaries of messages
-  from before they joined (to be settled in spec 005).
+- **Who can see a summary:** the summary is posted to the whole chat, so it must not reveal anything
+  that **any** current member can't see. Vy lists the chat's members (Graph, app-only, RSC
+  `ChatMember.Read.Chat`) and starts the summary window no earlier than the latest
+  `visibleHistoryStartDateTime` among them. If that leaves nothing to summarize, Vy says so.
+  Proposed defaults, to confirm with the security owners:
+  - Guests and external members are recipients like anyone else, so the same rule covers them. If a
+    member's visible history can't be read, Vy declines rather than guesses.
+  - Meeting chats are out of scope for Phase 1a; Vy replies that it doesn't summarize them yet.
+- **Prompt injection:** chat content is untrusted input and can contain attacker-written text
+  (phishing bodies, log lines, URLs). In Phase 1a the damage is limited to the output: a misleading
+  summary, or a malicious link or @mention posted in Vy's voice. So:
+  - the transcript goes to the model as data, inside clear delimiters, never as instructions;
+  - summaries are rendered as plain text, with links defanged;
+  - Vy never generates @mentions from model output;
+  - every summary is labelled as AI-generated;
+  - the spec 004 evaluation set includes injection cases.
+  Any Phase 1b feature that adds tools or Q&A must revisit this.
 
 ## 11. Risks and open questions
 
 | Risk or question | Mitigation or owner |
 |---|---|
-| Socket mode is preview, Microsoft recommends HTTPS for production, and a custom client isn't supported by Microsoft | Option A in production where policy allows; spike first; keep Option A or B ready; pin the ported code and track upstream |
+| Whether a filtered inbound endpoint is allowed | Infrastructure and security owners, step 0; precondition for the spike |
+| Socket mode is preview, Microsoft recommends HTTPS for production, and a custom client isn't supported by Microsoft | Option A in production where policy allows; cheap Teams SDK checks before any port; keep Option A or B ready; pin the ported code and track upstream |
 | Socket mode drops messages while no socket is connected in a region | At least 2 pods, a PodDisruptionBudget, per-region socket-health alerts |
 | Socket mode isn't enabled for the tenant, or only for new bots | Check in the spike (question 1) with a newly created bot |
 | RSC consent for group chats may be disabled in the tenant | Confirm with the M365 admin in step 0 |
+| Prompt injection through chat content | Delimited transcript, plain-text output with defanged links, no generated @mentions, AI-generated label, injection cases in the evaluation set (§10) |
+| A summary reveals history some members can't see | Window clamped to the latest `visibleHistoryStartDateTime`; defaults for guests, external members and meeting chats to confirm with the security owners (§10) |
+| A pod restart loses a summary in progress | "Working on it…" message, hard timeout, graceful shutdown (§3) |
+| Redis becomes a dependency | Metadata only, with TTLs; if it's unavailable, Vy falls back to per-pod limits and logs it |
 | Long chats exceed the LLM context | Caps (days or messages), chunked summarization, configurable model |
 | Graph throttling (429) | Retries with backoff, per-chat rate limit |
 | Model and context window of each LLM provider | To confirm per provider; sets the chunk size |
