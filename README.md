@@ -31,7 +31,7 @@ Every gate runs in the commit hook and again in CI, on every pull request and on
 | File checks | Trailing whitespace, a final newline, YAML that parses, leftover merge markers | Yes | (through the hook) |
 | gitleaks | Keys, tokens and passwords; rules in `.gitleaks.toml` | Staged changes | `secrets.yml`, every commit in the history |
 | Ruff | Lint and formatting; settings under `[tool.ruff]` in `pyproject.toml` | `ruff check --fix`, `ruff format` | `lint.yml`, report only |
-| pyright | Types of `src/` and `tests/`, at one pinned version | Yes | `lint.yml` |
+| pyright | Types of `src/` and `tests/`, at the version in `uv.lock` | Yes | `lint.yml` |
 | pytest | The test suite with coverage, held to `fail_under` in `pyproject.toml` | Yes | `unit-tests.yml` |
 | Trivy | Known vulnerabilities in what `uv.lock` installs, and misconfigurations | No | `scan.yml` |
 | Semgrep | Insecure code | No | `scan.yml` |

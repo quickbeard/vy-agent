@@ -34,10 +34,10 @@ build-backend = "uv_build"
 dev = [
     "fakeredis>=2.41.0",
     "pre-commit>=4.7.0",
-    # One exact version: a newer pyright reports more, and the gate has to say the same
-    # thing in the commit hook and in CI. The nodejs extra brings Node from PyPI, so nothing
-    # but uv is needed to run it.
-    "pyright[nodejs]==1.1.414",
+    # The hook and CI both run the version uv.lock names, so they agree; a newer pyright
+    # comes in only with an upgrade of the lock file, and may report more. The nodejs extra
+    # brings Node from PyPI, so nothing but uv is needed to run it.
+    "pyright[nodejs]>=1.1.414",
     "pytest>=9.2.0",
     "pytest-asyncio>=1.5.0",
     "pytest-cov>=7.1.0",

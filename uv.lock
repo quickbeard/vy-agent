@@ -3178,7 +3178,7 @@ requires-dist = [
 dev = [
     { name = "fakeredis", specifier = ">=2.41.0" },
     { name = "pre-commit", specifier = ">=4.7.0" },
-    { name = "pyright", extras = ["nodejs"], specifier = "==1.1.414" },
+    { name = "pyright", extras = ["nodejs"], specifier = ">=1.1.414" },
     { name = "pytest", specifier = ">=9.2.0" },
     { name = "pytest-asyncio", specifier = ">=1.5.0" },
     { name = "pytest-cov", specifier = ">=7.1.0" },
