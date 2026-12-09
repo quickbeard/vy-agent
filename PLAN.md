@@ -3,8 +3,8 @@
 _Last updated: 2026-12-09_
 
 Vy is an AI assistant for the company's Microsoft 365 tenant. It starts in Microsoft Teams group
-chats, where users @mention it (`@vy`) to get a summary of the conversation. Outlook comes next,
-straight after the Teams features ship. Vy is built on the **Microsoft 365 Agents SDK (Python)** so
+chats, where users @mention it (`@vy`) to get a summary of the conversation. More Teams features
+will follow (to be defined after feedback), and Outlook comes once the Teams features ship. Vy is built on the **Microsoft 365 Agents SDK (Python)** so
 that one codebase can serve several channels. It is developed with **Spec-Kit**
 (spec-driven development) and runs on the company's **Kubernetes** cluster.
 
@@ -14,10 +14,15 @@ that one codebase can serve several channels. It is developed with **Spec-Kit**
 
 | Phase | Channel | Capability | Order |
 |---|---|---|---|
-| 1 | Microsoft Teams (group chats) | `@vy summarize`: summarize the chat over a time window or the last N messages | First |
-| 2 | Outlook | Summarize email conversations (shape decided in its own spec, see §8) | Right after Phase 1 |
+| 1a | Microsoft Teams (group chats) | `@vy summarize`: summarize the chat over a time window or the last N messages | First release |
+| 1b | Microsoft Teams | Further Teams features: **to be defined**, waiting on stakeholder feedback | After 1a |
+| 2 | Outlook | Summarize email conversations (shape decided in its own spec, see §8) | After all Teams features |
 
-Out of scope for Phase 1: Teams channels and meetings, Q&A over chat history, storing chat data.
+Out of scope for Phase 1a: Teams channels and meetings, Q&A over chat history, storing chat data.
+Some of these may come back as Phase 1b features once feedback is in.
+
+Phase 1b features will be added to this plan, and to the backlog in §7, as feedback arrives. Each
+one gets its own Spec-Kit spec.
 
 ## 2. Decisions so far
 
@@ -182,16 +187,21 @@ Each feature gets its own branch and pull request, containing its `specs/NNN-*/`
 | # | Spec | Summary |
 |---|---|---|
 | 001 | `socket-mode-spike` | Timeboxed spike from §6; findings and a delivery decision |
-| 002 | `bot-foundation` | Agents SDK app, config, delivery abstraction (`http`/`socket`), health endpoint, logging, Teams app manifest with RSC, dev bot registration |
+| 002 | `bot-foundation` | Agents SDK app, config, delivery abstraction (`http`/`socket`), command routing that later Teams features plug into, health endpoint, logging, Teams app manifest with RSC, dev bot registration |
 | 003 | `chat-summary` | @mention handler, Graph history fetch, preprocessing, LiteLLM summarization with chunking, acknowledge then reply proactively |
 | 004 | `summary-commands` | Time windows (`last 3 days`), last N messages, `help`, default scope, guard rails (caps, rate limit, one summary per chat at a time) |
 | 005 | `deployment` | Docker image, Kubernetes manifests, secrets, CI, delivery path from the spike decision, staging and production bots, observability |
-| 006 | `outlook-channel` | Phase 2: Outlook (see §8) |
+| TBD | Phase 1b Teams features | To be added after feedback; one spec per feature |
+| TBD | `outlook-channel` | Phase 2: Outlook (see §8), after the Teams features |
+
+Spec-Kit numbers specs in the order they are created, so the specs after 005 get their numbers
+when they are written.
 
 ## 8. Phase 2: Outlook
 
-Starts right after the Teams features (specs 002–005) ship. Its shape is settled in
-`/speckit-specify` and `/speckit-clarify` for spec 006. Questions to settle there:
+Starts after the Teams features ship: Phase 1a and the Phase 1b features still to be defined.
+Its shape is settled in `/speckit-specify` and `/speckit-clarify` for the Outlook spec. Questions to
+settle there:
 - **Interaction model:** do users email or CC Vy (a mailbox through Azure Bot Service's email
   channel), or use Vy inside Outlook as a Microsoft 365 app? Check what the Agents SDK and Azure Bot
   Service currently support before deciding.
@@ -210,9 +220,10 @@ add a channel adapter and a mail-history source.
 |---|---|---|
 | 0 | Spec-Kit init, constitution, dev Entra app and bot registration, test group chat | `.specify/`, constitution, working dev bot |
 | 1 | Spec 001: socket-mode spike | Findings and delivery decision |
-| 2 | Specs 002–004: build the Teams features | Vy summarizing in a test chat |
+| 2 | Specs 002–004: build chat summaries (Phase 1a) | Vy summarizing in a test chat |
 | 3 | Spec 005: deploy to staging, then production; pilot with a few teams | Vy live in Teams |
-| 4 | Spec 006: Outlook | Vy in Outlook |
+| 4 | Phase 1b: further Teams features (specs added after feedback) | To be defined |
+| 5 | Outlook spec (Phase 2) | Vy in Outlook |
 
 ## 10. Security and compliance
 
@@ -237,6 +248,7 @@ add a channel adapter and a mail-history source.
 | LLM model and context window behind LiteLLM | To confirm; sets the chunk size |
 | Summary language (match the chat, or fixed) | To settle in spec 003 |
 | Default scope of `@vy summarize` | To settle in spec 004 |
+| Which further Teams features (Phase 1b), and in what order | Waiting on stakeholder feedback; added to §1 and §7 when known |
 
 ## 12. References
 

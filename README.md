@@ -2,7 +2,7 @@
 
 Vy is an AI assistant for Microsoft 365. In its first phase it lives in Microsoft Teams group chats:
 mention it (`@vy summarize`) and it posts a summary of the conversation, with key points, decisions,
-action items and open questions. Outlook support follows.
+action items and open questions. More Teams features (being defined) and Outlook support follow.
 
 - **Built with:** Microsoft 365 Agents SDK (Python), Microsoft Graph, and an LLM served through LiteLLM
 - **Runs on:** the company Kubernetes cluster
