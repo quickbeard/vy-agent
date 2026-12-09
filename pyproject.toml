@@ -1,0 +1,41 @@
+[project]
+name = "vy-agent"
+version = "0.1.0"
+description = "Vy: an AI assistant for Microsoft Teams, built on the Microsoft 365 Agents SDK"
+readme = "README.md"
+authors = [
+    { name = "Minh Nguyen", email = "44449792+quickbeard@users.noreply.github.com" }
+]
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi[standard]>=0.166.0",
+    "httpx>=0.29.0",
+    "microsoft-agents-activity>=1.10.0",
+    "microsoft-agents-authentication-msal>=1.10.0",
+    "microsoft-agents-hosting-core>=1.10.0",
+    "microsoft-agents-hosting-fastapi>=1.10.0",
+    "microsoft-agents-hosting-msteams>=1.10.0",
+    "openai>=3.66.0",
+    "pydantic-settings>=2.16.4",
+    "python-dotenv>=1.2.4",
+    "redis>=8.2.0",
+    "structlog>=26.1.0",
+    "tiktoken>=0.14.0",
+]
+
+[project.scripts]
+vy-agent = "vy_agent:main"
+
+[build-system]
+requires = ["uv_build>=0.12.21,<0.13.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "fakeredis>=2.41.0",
+    "pyright>=1.1.414",
+    "pytest>=9.2.0",
+    "pytest-asyncio>=1.5.0",
+    "respx>=0.23.1",
+    "ruff>=0.17.6",
+]
