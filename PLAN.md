@@ -77,7 +77,7 @@ and socket mode waits 25 s.
 | LLM | `openai` SDK with `base_url` = LiteLLM; `tiktoken` for token budgeting |
 | Config and secrets | `pydantic-settings`; secrets from Kubernetes Secrets or the cluster's secret manager |
 | Observability | `structlog` and OpenTelemetry; metadata only, never message content |
-| Tests | `pytest`, `pytest-asyncio`, `respx` |
+| Tests and code quality | `pytest`, `pytest-asyncio`, `respx`; `ruff` (lint and format), `pyright` (types) |
 | Packaging and deployment | Docker image, Kubernetes manifests (Deployment, Service, NetworkPolicy, PodDisruptionBudget) |
 | Identity | Single-tenant Entra app registration and bot registration; separate registrations for dev, staging and production |
 | Dev tooling | Spec-Kit (`specify` CLI) with Claude Code; Microsoft 365 Agents Toolkit for app packaging |
@@ -149,7 +149,7 @@ Claude Code integration.
 ```bash
 uv tool install specify-cli
 specify init --here --force --integration claude   # run on a clean branch; review the diff
-specify extension add git                           # optional: feature-branch workflow
+specify extension add git                           # creates the numbered feature branch on specify
 ```
 
 This adds `.specify/` (templates, scripts, constitution) and Claude Code skills under
@@ -168,19 +168,23 @@ This adds `.specify/` (templates, scripts, constitution) and Claude Code skills 
 6. **Simple and reversible:** prefer configuration switches (`VY_DELIVERY`, model name) over forks;
    record notable decisions in this plan.
 
-**Per-feature loop**, run in Claude Code, reviewing each output before the next step:
+**Per-feature loop**, run in Claude Code. Each step's output is reviewed and merged in its own pull
+request before the next step runs:
 
 ```text
 /speckit-specify  <what and why>
-/speckit-clarify                 # resolve open questions in the spec
+/speckit-clarify                 # optional: resolve open questions in the spec
 /speckit-plan     <tech choices for this feature>
+/speckit-checklist <focus area>  # optional: check requirement quality, e.g. security
 /speckit-tasks
-/speckit-analyze                 # cross-check spec, plan and tasks
-/speckit-implement
+/speckit-analyze                 # optional: cross-check spec, plan and tasks
+/speckit-implement               # one pull request per phase
 /speckit-converge                # repeat implement/converge until "Converged"
 ```
 
-Each feature gets its own branch and pull request, containing its `specs/NNN-*/` folder and its code.
+The full routine (branch recreation after each squash merge, commit messages, quality gates, and a
+worked example) is in the README's [Spec Kit workflow](README.md#spec-kit-workflow) section, the
+backbone every feature follows.
 
 **Feature backlog** (spec order):
 
