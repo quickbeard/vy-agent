@@ -5,7 +5,7 @@ mention it (`@vy summarize`) and it posts a summary of the conversation, with ke
 action items and open questions. More Teams features (being defined) and Outlook support follow.
 
 - **Built with:** Python, FastAPI, the Microsoft 365 Agents SDK, and Microsoft Graph
-- **LLM:** any OpenAI-compatible provider (OpenAI, LiteLLM, OpenRouter, Ollama) over Chat Completions or the Responses API; Anthropic later
+- **LLM:** OpenAI-compatible providers over Chat Completions or the Responses API: tested end to end with the production provider, with presets for the others (OpenAI, LiteLLM, OpenRouter, Ollama) stub-tested; Anthropic later
 - **Message delivery:** an HTTPS endpoint, Microsoft's recommendation for production. Only if the network policy rules out an inbound endpoint, Vy may add Teams socket mode (public preview, Teams only, no inbound access needed), chosen with `VY_DELIVERY=http|socket`. Microsoft ships socket mode only in the Teams SDK, so in that case Vy would build its own socket-mode host for the Agents SDK from the Teams SDK's MIT-licensed source; a spike decides
 - **Runs on:** Kubernetes
 - **Developed with:** [Spec-Kit](https://github.com/github/spec-kit) (spec-driven development)
