@@ -221,3 +221,39 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# --- Vy ---
+
+# FastAPI Cloud CLI (installed with fastapi[standard]) links a directory to a cloud project
+# here. Vy deploys to Kubernetes, but the folder must never be committed if someone runs
+# `fastapi deploy` or `fastapi login` by mistake.
+.fastapicloud/
+
+# Environment files hold the bot's client secret and provider keys. Only the example is
+# committed.
+.env.*
+!.env.example
+
+# Keys and certificates (local TLS, certificate credentials).
+*.key
+*.pem
+*.p12
+*.pfx
+
+# Teams app package build output and Microsoft 365 Agents Toolkit / Playground local state.
+appPackage/build/
+.localConfigs
+.notification.localstore.json
+
+# Claude Code: personal settings and worktrees. Spec Kit's skills under .claude/skills/
+# are committed.
+.claude/settings.local.json
+.claude/worktrees/
+
+# Editors and operating systems. Shared VS Code settings may be committed.
+.idea/
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+.DS_Store
+Thumbs.db
