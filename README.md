@@ -1,8 +1,10 @@
 # Vy Agent
 
-Vy is an AI assistant for Microsoft 365. In its first phase it lives in Microsoft Teams group chats:
-mention it (`@vy summarize`) and it posts a summary of the conversation, with key points, decisions,
-action items and open questions. More Teams features (being defined) and Outlook support follow.
+Vy is an AI assistant for Microsoft 365, built for the security operations centre's incident
+conversations in Microsoft Teams. In its first phase it lives in Teams group chats: mention it
+(`@vy summarize`) and it sends you, privately, a summary of the conversation, with key points,
+decisions, action items and open questions. Incident features (channels, briefs, task tracking,
+indicator lists and case lookup) and Outlook support follow; [PLAN.md](PLAN.md) describes them.
 
 - **Built with:** Python, FastAPI, the Microsoft 365 Agents SDK, and Microsoft Graph
 - **LLM:** OpenAI-compatible providers over Chat Completions or the Responses API: tested end to end with the production provider, with presets for the others (OpenAI, LiteLLM, OpenRouter, Ollama) stub-tested; Anthropic later
