@@ -135,7 +135,7 @@ with owners, open questions. Out of scope: custom time windows and commands (spe
 shared with the whole chat, Teams channels, meeting chats, storing chat content.
 ```
 
-**2. Clarify** (optional). Asks up to five questions about underspecified areas and writes the answers back into `spec.md` under a `## Clarifications` section. For chat summaries, expect questions such as the summary language and what to do when a member's visible history can't be read.
+**2. Clarify** (optional). Asks up to five questions about underspecified areas and writes the answers back into `spec.md` under a `## Clarifications` section. For chat summaries, expect questions such as the summary language and what to do when the requester's visible history can't be read.
 
 ```text
 /speckit-clarify
