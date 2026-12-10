@@ -70,6 +70,8 @@ specify init --here --force --non-interactive --integration claude --extension g
 
 The constitution, `.specify/memory/constitution.md`, sets the principles every spec and plan is checked against: security and privacy first, content Vy reads as untrusted input, a channel- and provider-agnostic core, statelessness, the quality gates, observability without content, and simple, configurable, reversible design. To change it, run `/speckit-constitution` with the change on a branch of its own and open a pull request that also bumps its version (MAJOR, MINOR or PATCH, as its Governance section says).
 
+Spec Kit's own templates make tests optional, while the constitution (Principle V) requires them in every `tasks.md`, first for core logic. Two project overrides in `.specify/templates/overrides/`, which Spec Kit reads before its core templates, close that gap: `spec-template.md` adds a mandatory Testing section that requests tests in every spec, which is the condition `/speckit-tasks` checks, and `tasks-template.md` marks the test tasks as required. Each override is a full copy of the core template with those changes, so after upgrading Spec Kit, compare `.specify/templates/spec-template.md` and `tasks-template.md` with their overrides and carry the upstream changes over.
+
 ### Finding the current feature
 
 Spec Kit finds the current feature through `.specify/feature.json`, which is git-ignored and written by `specify`. Check it before any step when more than one feature exists:
@@ -168,7 +170,7 @@ pytest, respx; an evaluation set of synthetic transcripts.
 
 The skill leaves every item unchecked. Review each one and tick it once the spec and plan satisfy it; where they do not, fix `spec.md` or `plan.md` before the pull request. Leave nothing open: implement stops and asks before it starts when any checklist item is unchecked.
 
-**5. Tasks.** Writes `tasks.md`: setup, foundational, one phase per user story, polish, with `[P]` on tasks that can run in parallel.
+**5. Tasks.** Writes `tasks.md`: setup, foundational, one phase per user story, polish, with `[P]` on tasks that can run in parallel. Check that every user story has test tasks and that, for core logic, they come before the implementation tasks they cover (constitution Principle V); the spec's Testing section asks for them.
 
 ```text
 /speckit-tasks
