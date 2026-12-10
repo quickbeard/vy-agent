@@ -204,7 +204,7 @@ Each phase becomes its own pull request with a `feat:` message, for example `fea
 
 A spike such as spec 001 (the Teams socket-mode spike in [PLAN.md §6](PLAN.md#6-socket-mode-spike-timeboxed)) doesn't use the full loop. It produces a **one-page research note**, `specs/001-socket-mode-spike/research.md`, written by hand or with the agent and merged in a single pull request (`docs: add socket-mode spike findings (001)`). Creating it under `specs/` keeps Spec Kit's numbering, so the next spec is 002.
 
-Spec 001 runs in full only if the infrastructure and security owners rule out a filtered inbound endpoint; otherwise Vy uses the HTTPS endpoint Microsoft recommends, and the note records only the cheap checks. When it runs in full:
+Spec 001 runs in full only if the infrastructure and security teams rule out a filtered inbound endpoint; otherwise Vy uses the HTTPS endpoint Microsoft recommends, and the note records only the cheap checks. When it runs in full:
 - **Stage 1:** the unmodified Teams SDK for Python and a newly created socket-mode bot answer the cheap questions first (is socket mode enabled for the tenant, do group-chat @mentions arrive over the socket), and a half-day paper design of the relay alternative (Option B) gives socket mode something to be compared with.
 - **Stage 2:** only if stage 1 passes and one of the conditions that make socket mode worth it holds (Option B not approved, not ready in time, or too slow), a prototype of Vy's custom socket-mode host (the Teams SDK's transport, copied, with a Vy adapter for the Agents SDK). The prototype stays on its own branch and is never merged.
 
