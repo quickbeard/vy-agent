@@ -392,19 +392,11 @@ specify extension add git                           # creates the numbered featu
 This adds `.specify/` (templates, scripts, constitution) and Claude Code skills under
 `.claude/skills/speckit-*/`.
 
-**Constitution** (`/speckit-constitution`). Proposed principles:
-1. **Security and privacy first:** least-privilege permissions (RSC over tenant-wide permissions),
-   no message content in logs, secrets only from the secret store, a summary never reveals content
-   that any recipient can't see, and chat content is treated as untrusted input to the model.
-2. **Channel- and provider-agnostic core:** summarization and business logic never depend on a
-   channel, delivery mode, or LLM vendor; channels, transports and LLM providers are adapters.
-3. **Stateless by default:** no chat content stored unless a spec justifies it. Shared metadata
-   (IDs, counters, locks) in Redis, with TTLs, is allowed.
-4. **Test-first for core logic:** preprocessing, chunking, prompt assembly and command parsing have
-   unit tests before implementation; Graph and LLM providers are mocked at the HTTP layer.
-5. **Observable:** every request is traceable by IDs, latency and token counts, without content.
-6. **Simple and reversible:** prefer configuration switches (`VY_DELIVERY`, model name) over forks;
-   record notable decisions in this plan.
+**Constitution:** `.specify/memory/constitution.md` (version 1.0.0) is the authority. Its seven
+principles: I. Security and privacy first (non-negotiable); II. Chat content is untrusted input;
+III. Channel- and provider-agnostic core; IV. Stateless by default; V. Automated quality gates;
+VI. Observable without content; VII. Configuration over code, reversible decisions. Each plan's
+Constitution Check names the principles it touches.
 
 **Per-feature loop**, run in Claude Code. The steps are grouped into two document pull requests,
 then one pull request per implementation phase:
@@ -436,7 +428,7 @@ backbone every feature follows.
 | # | Spec | Summary |
 |---|---|---|
 | 001 | `socket-mode-spike` | Timeboxed spike from §6, only in full if inbound traffic is forbidden; a one-page research note and a delivery decision |
-| — | `relay-delivery` (conditional) | Only if step 0 forbids inbound traffic and Option B is adopted: the receiver in Azure, the queue or request/response relay, Vy's relay host, end-to-end token checks (flagged for security review), and a justification of the queue's short retention under principle 3. Written as soon as the spike decides, and done before spec 002's walking skeleton, which must run through it; numbered when written |
+| — | `relay-delivery` (conditional) | Only if step 0 forbids inbound traffic and Option B is adopted: the receiver in Azure, the queue or request/response relay, Vy's relay host, end-to-end token checks (flagged for security review), and a justification of the queue's short retention under constitution principle IV. Written as soon as the spike decides, and done before spec 002's walking skeleton, which must run through it; numbered when written |
 | 002 | `bot-foundation` | FastAPI app with the Agents SDK, config, delivery abstraction (`http`/`relay`/`socket`), command routing that later Teams features plug into, Redis for deduplication on activity `id`, graceful shutdown on `SIGTERM`, health endpoint, logging, Teams app manifest with the RSC permissions `ChatMessage.Read.Chat` and `ChatMember.Read.Chat` (plus whatever meeting-chat detection needs, decided here), dev bot registration; ends with a **walking skeleton** in staging: an echo bot through the real delivery path that also lists the test chat's messages and members through Graph (app-only token with RSC), logging counts only |
 | 003 | `llm-providers` | `LLMProvider` interface; one OpenAI-compatible client (`openai` SDK) with presets for OpenAI, LiteLLM, OpenRouter and Ollama; Chat Completions or Responses API per profile (stateless); per-model limits; a provider check that reports but never gates; stub tests for every preset over both APIs, end-to-end tests for the production provider (§4.1) |
 | 004 | `chat-summary` | @mention handler, "Working on it…" message replaced by the result, hard timeout, in-flight records in Redis swept by any pod, Graph history fetch clamped to what every member can see (and saying so when the window is shortened), meeting-chat detection, preprocessing, prompt-injection handling (§10), summarization through `LLMProvider` with chunking; an **evaluation set** of synthetic transcripts with expected key points, decisions and action-item owners, including injection cases |
@@ -466,7 +458,7 @@ settle there:
 - **Delivery:** Outlook traffic comes through Azure Bot Service over HTTPS, so Option A or B (§5)
   must be in production by then.
 
-Because the summarizer core is channel- and provider-agnostic (constitution principle 2), Phase 2
+Because the summarizer core is channel- and provider-agnostic (constitution principle III), Phase 2
 should mostly add a channel adapter and a mail-history source.
 
 ## 9. Roadmap
@@ -509,7 +501,7 @@ Step 4 rolls Vy out to a few teams. Before it starts, spec 006 sets:
 - **Feedback path:** a rating on each summary (for example Teams' feedback buttons on bot messages)
   and a way to report a wrong or misleading summary. The product owner reads the reports weekly.
   Teams doesn't store feedback, so Vy emits each rating as a telemetry event (metadata only), with
-  no new database. Ratings and counts are metadata, so this fits principle 3; a report carries no
+  no new database. Ratings and counts are metadata, so this fits constitution principle IV; a report carries no
   chat content unless the user adds it. Feedback clicks are invoke activities, which matters in
   relay mode (§5). Spec 004 checks that the feedback buttons and Teams' native AI-generated label
   still show on a message edited from "Working on it…" into the summary; if they do, the native
@@ -551,7 +543,7 @@ Step 4 rolls Vy out to a few teams. Before it starts, spec 006 sets:
     (managed identities or scoped keys, never a shared root key).
   - **Content at rest:** a queue holds each incoming activity, including the text of the @mention,
     until Vy pulls it. Its time-to-live is a few minutes, and the `relay-delivery` spec justifies it
-    under principle 3. A request/response relay holds nothing at rest.
+    under constitution principle IV. A request/response relay holds nothing at rest.
 - Outbound: only Microsoft identity, Bot Connector, Graph, the enabled LLM provider hosts, in socket
   mode the socket hosts above, and in relay mode the relay or Service Bus hosts.
 - **Who can see a summary:** the summary is posted to the whole chat, so it must not reveal anything
