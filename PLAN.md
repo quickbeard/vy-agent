@@ -109,7 +109,7 @@ the security owners are named (§9) and agree, not before.
 | LLM | Phase 1a: one OpenAI-compatible client (the `openai` SDK) for OpenAI, LiteLLM, OpenRouter and Ollama, with a per-profile choice of Chat Completions or the Responses API (always stateless). Anthropic, on its native SDK, in a later phase | All four speak the OpenAI APIs, and the `openai` SDK supports both natively, so no framework layer is needed for one stateless call; the summarizer stays independent of any one provider (§4.1) |
 | Chat history | Fetched on demand from Microsoft Graph (`GET /chats/{id}/messages`) with the RSC permission `ChatMessage.Read.Chat` | No chat data stored; includes messages from before Vy joined |
 | Hosting | Kubernetes | The cluster has outbound internet access; inbound access depends on the delivery option (§5) |
-| Shared state | Redis, metadata only: activity IDs for deduplication, rate-limit counters, per-chat locks, in-flight summary records, all with TTLs | Vy runs 2–4 pods, so guard rails, deduplication and recovery from a dead pod must be shared; no chat content is stored |
+| Shared state | Redis, metadata only: activity IDs for deduplication, rate-limit counters, per-requester locks, in-flight summary records, all with TTLs | Vy runs 2–4 pods, so guard rails, deduplication and recovery from a dead pod must be shared; no chat content is stored |
 | Summary delivery | **Private to the requester:** a targeted message in the group chat that only the requester sees, with the requester's one-on-one chat with Vy as the fallback (§3) | The window is clamped to the requester's own visible history, so nobody gets a shortened summary or a refusal because of another member. The Agents SDK sends targeted messages (`send_targeted_activity` in `microsoft-agents-hosting-msteams` 1.10.0), with the one-on-one chat as the fallback |
 | Message delivery | Settled in step 0 (§9) by the infrastructure and security owners. If a filtered inbound endpoint is allowed: **HTTPS endpoint**, as Microsoft recommends for production. If not: a relay in Azure (Option B) by default, or Teams socket mode if the spike adopts it (§5, §6); `VY_DELIVERY=http|relay|socket` | HTTPS delivery is GA and serves every channel; socket mode is a Teams-only public preview that needs no inbound access |
 | Development process | Spec-Kit, one spec per feature (§7) | Specs, plans and tasks are reviewed before code |
@@ -232,8 +232,10 @@ Because the summary is built in the background, a pod that stops must not lose i
     summary that finishes at the deadline can't be overwritten by an error, or the reverse.
   - **Trust:** a record read back from Redis decides where Vy sends its bot token, so its
     `serviceUrl` is re-validated against the allowlist before use (§10).
-  - The per-chat lock expires after the in-pod timeout, so a dead pod can't block a chat for longer
-    than one summary.
+  - The per-requester lock, which holds each requester to one summary at a time (spec 005),
+    expires after the in-pod timeout, so a dead pod can't block a requester for longer than one
+    summary. Summaries are private and clamped to each requester's own history, so two members
+    can summarize the same chat at once; Graph load per chat is held by its rate limit (§11).
 - As a last resort, the placeholder states its own time limit ("if this hasn't updated in 2
   minutes, ask again").
 
@@ -247,7 +249,7 @@ Because the summary is built in the background, a pod that stops must not lose i
 | Graph | `httpx` with MSAL client-credentials tokens (app-only, RSC) |
 | LLM | The `openai` SDK (`AsyncOpenAI`) for every OpenAI-compatible provider, behind Vy's `LLMProvider` interface (§4.1); the `anthropic` SDK later; `tiktoken` for token budgeting, with a safety margin for non-OpenAI models, and its encoding files baked into the image (`TIKTOKEN_CACHE_DIR`), because it otherwise downloads them on first use |
 | Config and secrets | `pydantic-settings`; secrets from Kubernetes Secrets or the cluster's secret manager |
-| Shared state | Redis (metadata only, with TTLs): deduplication, rate limits, per-chat locks, in-flight summary records |
+| Shared state | Redis (metadata only, with TTLs): deduplication, rate limits, per-requester locks, in-flight summary records |
 | Observability | `structlog` and OpenTelemetry; metadata only, never message content |
 | Tests and code quality | `pytest`, `pytest-asyncio`, `respx`; `ruff` (lint and format), `pyright` (types) |
 | Packaging and deployment | Docker image, Kubernetes manifests (Deployment with a termination grace period longer than the summary timeout, Service, NetworkPolicy, PodDisruptionBudget), Redis |
