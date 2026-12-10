@@ -9,10 +9,11 @@ Vy reads people's conversations, so access and disclosure are the first design c
 - Content read from a conversation MUST be disclosed only to that conversation's current
   members and to an LLM provider permitted by the rule below. A feature that would disclose it
   to anyone else MUST amend this constitution first.
-- A summary is visible to every current member, so it MUST NOT reveal content that any of
-  them cannot see. In Teams chats, this means the summary window MUST start no earlier than
-  the latest `visibleHistoryStartDateTime` among the chat's members; Vy MUST say so when
-  that shortens the window, and MUST decline when a member's visible history cannot be read.
+- A summary MUST NOT reveal content that any of its recipients cannot see. In Teams chats,
+  this means the summary window MUST start no earlier than the latest
+  `visibleHistoryStartDateTime` among its recipients: the requester alone for a summary
+  delivered privately, every member for one posted to the chat. Vy MUST say so when that
+  shortens the window, and MUST decline when a recipient's visible history cannot be read.
 - Permissions MUST be the least that a feature needs: resource-specific consent (RSC) scoped
   to the chats Vy is installed in, never a tenant-wide permission where RSC exists.
 - Every inbound activity MUST be authenticated by Vy itself, by the strongest means its
@@ -39,7 +40,7 @@ Vy reads people's conversations, so access and disclosure are the first design c
   through a tunnel always authenticates. Vy MUST refuse to start in this mode when it detects
   that it is running in a cluster.
 
-Rationale: a summary in a shared chat is a disclosure to every member. A wrong permission,
+Rationale: a summary is a disclosure to everyone who receives it. A wrong permission,
 a leaked key or a summary that reaches past someone's visible history cannot be taken back.
 
 ### II. Content Vy Reads Is Untrusted Input

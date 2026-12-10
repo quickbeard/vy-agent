@@ -123,14 +123,16 @@ The example is spec 004, chat summaries, from the backlog in [PLAN.md §7](PLAN.
 **1. Specify.** Describe the feature in one paragraph. The git extension creates the numbered branch, and the skill writes `specs/004-chat-summary/spec.md` plus a spec quality checklist, `checklists/requirements.md`.
 
 ```text
-/speckit-specify Chat summaries in Teams group chats. When a user @mentions Vy with "summarize",
-Vy acknowledges at once (within the HTTPS or socket-mode deadline), posts "Working on it…", and
-fetches the chat's messages from Microsoft Graph (RSC ChatMessage.Read.Chat, last 24 hours by
-default), starting no earlier than what every current member can see. It drops system messages and
-its own, summarizes through the LLMProvider interface (spec 003), with the transcript passed as
-delimited data, and replaces "Working on it…" with a plain-text summary labelled as AI-generated:
-key points, decisions, action items with owners, open questions. Out of scope: custom time windows
-and commands (spec 005), Teams channels, meeting chats, storing chat content.
+/speckit-specify Chat summaries in Teams group chats, delivered privately. When a user @mentions
+Vy with "summarize", Vy acknowledges at once (within the HTTPS or socket-mode deadline) and shows
+"Working on it…" to that user only, as a Teams targeted message, falling back to the user's
+one-on-one chat with Vy. It fetches the chat's messages from Microsoft Graph (RSC
+ChatMessage.Read.Chat, last 24 hours by default), starting no earlier than the requester's own
+visible history. It drops system messages and its own, summarizes through the LLMProvider
+interface (spec 003), with the transcript passed as delimited data, and replaces "Working on it…"
+with a private plain-text summary labelled as AI-generated: key points, decisions, action items
+with owners, open questions. Out of scope: custom time windows and commands (spec 005), a summary
+shared with the whole chat, Teams channels, meeting chats, storing chat content.
 ```
 
 **2. Clarify** (optional). Asks up to five questions about underspecified areas and writes the answers back into `spec.md` under a `## Clarifications` section. For chat summaries, expect questions such as the summary language and what to do when a member's visible history can't be read.
