@@ -54,7 +54,12 @@ through its API.
   isn't a command, before parsing, deduplication or any log line (§10). In group chats and
   channels, a command is a message whose mention entities include Vy's own ID; typed or pasted
   text that merely reads "@vy" is not one. In the one-on-one chat every message is addressed to
-  Vy, so every message there is parsed as a command.
+  Vy, so every message there is parsed as a command. Most commands need a conversation that chat
+  doesn't supply, so there Vy accepts only `help`, `share` and `cancel` for a pending preview, and
+  the opt-out from missing-history notes; any other command gets a reply saying where to use it.
+  Whether `case` works there is decided with the case-data amendment: allowing it would remove the
+  visibility a group chat gives each lookup, and the case-tied fallback (case lookup, below) has
+  no meaning in a chat that can't be linked.
 - **Private by default.** A reply that carries conversation content or case data goes to the
   requester only, as a summary does (§3). Adding `for everyone` posts it to the conversation
   instead; in a group chat it then starts no earlier than the latest visible history among the
@@ -62,17 +67,24 @@ through its API.
 - **Commands, not model-chosen actions.** Code parses each `@vy` command and makes every API call;
   the model never picks one. An unknown or mistyped command gets a private reply naming the
   nearest command and its usage: Vy never guesses and runs something. The grammar is a security
-  boundary, so options that change who sees a reply or what it covers (`for everyone`, a time
-  window) come right after the command word, before any free text. The rest of an `ask` or an
-  `assign` is free text, often pasted, and is never searched for options.
+  boundary, so it has one shape: Vy's mention first, then the command word, then the command's
+  fixed arguments (a case number, a task number, a person's mention), then its options
+  (`for everyone`, a time window), then free text if the command takes any. A command that takes
+  no free text rejects anything left over, with the usage reply. `ask` and `assign` take free
+  text, often pasted; it is never searched for options, and neither command takes
+  `for everyone`. A mention inside free text is text: a task's owner is the mention directly after
+  `assign`. To share an answer from `ask`, the requester reads it privately and posts it.
 - **Times come from the messages, not the model.** Messages reach the model numbered (`[1]`,
   `[2]`, …), since models copy long message IDs unreliably. Where a reply dates an event or cites
   a message, the model returns the label; code maps it to the message's ID, checks it against the
   messages Vy fetched, drops any it doesn't know, and takes the time from the message itself. A
   link built the same way needs the principle II clarification (the amendment, below). Pasted
-  text can carry its own `[3]`; because a label maps only to a message Vy fetched, a forged label
-  can at worst cite another message the requester can already see. The mapping must stay that
-  strict.
+  text can carry its own `[3]`. Because a label maps only to a message Vy fetched, a forged label
+  can't disclose anything the requester couldn't already see, but it can make an entry cite, and
+  so take its time from, the wrong message. So each timeline entry shows the sender and time of
+  the message it cites, taken by code, for the reader to check (and links to it once the
+  amendment allows); the evaluation set includes pasted text with forged labels; and the spec
+  may give labels a short random prefix per request (`[k7-3]`), which pasted text can't know.
 - **Everything Vy reads is untrusted.** Messages and case fields (alert payloads, command lines,
   file names, URLs, hostnames) are written by attackers as often as by colleagues. They reach the
   model as delimited data, and every reply renders them as plain text with links defanged, whether
@@ -124,8 +136,14 @@ approval), so those conversations start now, alongside group A.
     of channel, but one developer reported the RSC read refused in a private channel, so the
     spike tests it.
   - **So `channel-support` covers standard channels,** and private and shared channels only where
-    the spike shows that RSC reads of both messages and members work. Where they don't, Vy
-    answers privately there and declines `for everyone` and case data.
+    the spike shows that reads of both messages and members work. Without message reads, Vy
+    replies only that it doesn't work in that channel. Without a member list, Vy declines
+    everything in a shared channel, since the requester may be external, and declines
+    `for everyone` and case data in a private one.
+  - **A second source for the member list:** the bot's roster call, which needs no Graph
+    permission (`get_conversation_paged_members` in `microsoft-agents-hosting-core` 1.10.0), and
+    whose members carry `tenantId` and `userRole`. It has no history dates, which channels don't
+    need.
   - The direct check, `doesUserHaveAccess`, needs the tenant-wide `ChannelMember.Read.All`, which
     principle I rules out.
 - **Targeted messages work in channels** as in group chats, so private delivery is the same, with
@@ -138,8 +156,10 @@ approval), so those conversations start now, alongside group A.
   shared channels; that a member of a private or shared channel sees its whole history,
   as a member of a standard channel does (where not, the clamp applies as in chats); whether a
   channel delta query with a date filter works with RSC; whether app-only channel reads need the
-  protected-API access request (§9); and whether a thread reaches Vy as a conversation of its own,
-  which decides whether tasks belong to the channel or to the thread.
+  protected-API access request (§9); whether a thread reaches Vy as a conversation of its own,
+  which decides whether tasks belong to the channel or to the thread; whether the roster call
+  returns a private or shared channel's own members, with `tenantId` and `userRole`; and whether
+  a quoted reply works inside a channel thread, and what Graph returns for it.
 
 **Incident brief** (`@vy brief`, group A): a summary in a fixed format: impact, current status,
 timeline, decisions, open tasks and the next update time. The same output serves late joiners and
@@ -182,13 +202,25 @@ file hashes and email addresses) in the window, found by code, with no model and
 - **Vy's confirmation records the number.** Vy answers each assign command with a quoted reply to
   it in the conversation, "Task 3: Minh": the number and the owner's name only, which repeats
   nothing the command didn't already show. Being a quoted reply, the confirmation carries the
-  assigning message's ID (`add_quoted_reply` in `microsoft-agents-hosting-msteams` 1.10.0); the
-  spec verifies that Graph returns that ID on Vy's own messages. It posts the confirmation before
-  writing the index entry, so if the post fails, the assignment fails visibly.
-- **Numbers are never reused.** With several pods, two assign commands at the same moment could
-  both take "3", so each number comes from an atomic counter per conversation in Redis, taken
-  before posting and expiring with the index. A post that fails leaves a gap. After a rebuild, the
-  counter restarts at the highest confirmed number plus one.
+  assigning message's ID (`add_quoted_reply` in `microsoft-agents-hosting-msteams` 1.10.0). The
+  order is: take the number, reserve the entry, post the confirmation, then fill the entry, so if
+  the post fails, the assignment fails visibly.
+- **What Graph returns is verified in the spec:** a quoted reply appears as a `messageReference`
+  attachment holding the quoted `messageId`, and a `messagePreview` snippet of the assigning
+  message, whose behaviour after an edit or a delete the spec checks too. That attachment has
+  been reported missing from Graph before, and a channel thread reply points at the root post, so
+  if Graph doesn't return the reference reliably, "Task 3" in the confirmation becomes a link to
+  the assigning message, built by code from its ID, and a rebuild reads the ID from that link.
+- **Numbers are not reused while a task is live.** With several pods, two assign commands at the
+  same moment could both take "3", so each number comes from an atomic counter per conversation
+  in Redis, whose expiry is renewed on every write to that conversation's index, so it outlives
+  every entry. Before posting, Vy reserves the entry's key (`SET NX`); if the key exists, as it
+  can after a Redis failover, it takes the next number. A post that fails leaves a gap.
+- **A missing counter means "rebuild first", not "start at 1".** Vy can't tell a new conversation
+  from lost state, so when the counter is missing it reads back its own confirmations over the
+  index lifetime (30 days by default), under a per-conversation lock, and sets the counter to the
+  highest number found. With no confirmation in that time, numbering starts at 1: every earlier
+  task has expired by then.
 - **Rebuilding:** if the index is lost or expires, Vy reads its own confirmations, identified by
   its app ID, which a user can't forge, and the `done` and `reopen` commands; it doesn't recount. A
   deleted assigning message leaves a gap ("Task 3: message deleted"). What Graph returns for a
@@ -198,8 +230,8 @@ file hashes and email addresses) in the window, found by code, with no model and
   message is marked as edited, with its time (`lastEditedDateTime`). In a group chat, a task
   assigned before the requester's visible history starts is listed without its text ("assigned
   before you joined").
-- **Who:** the owner is the user ID in the command's mention, not its display text. Any member may
-  close or reopen a task, and the index records who did.
+- **Who:** the owner is the user ID of the mention directly after `assign`, not its display text.
+  Any member may close or reopen a task, and the index records who did.
 - **"What is Minh working on?"** is `@vy tasks @Minh`, for this conversation only: other
   conversations' tasks would disclose their content (principle I). A free-text form of the
   question belongs to group C.
@@ -834,7 +866,7 @@ backbone every feature follows.
 | — | `relay-delivery` (conditional) | Only if step 0 forbids inbound traffic and Option B is adopted: the receiver in Azure, the queue or request/response relay, Vy's relay host, end-to-end token checks (flagged for security review), and a justification of the queue's short retention under constitution principle IV. Written as soon as the spike decides, and done before spec 002's walking skeleton, which must run through it; numbered when written |
 | 002 | `bot-foundation` | FastAPI app with the Agents SDK, config, delivery abstraction (`http`/`relay`/`socket`), command routing that later Teams features plug into, Redis for deduplication on activity `id`, graceful shutdown on `SIGTERM`, health endpoint, logging, a `Settings` class with `.env.example`, a tenant check, the decline-everything switch, local unauthenticated testing only on loopback, an automated import check for the core's boundary, Teams app manifest with the `personal` scope (pre-installed for the pilot group through the Teams admin's app setup policy, for the one-on-one fallback) and the RSC permissions `ChatMessage.Read.Chat` and `ChatMember.Read.Chat` (plus whatever meeting-chat detection needs, decided here), dev bot registration; a handler whose first step drops every message that doesn't mention Vy (by its mention entity, not its text; in the one-on-one chat every message is a command), before parsing, deduplication or logging, because the RSC permissions deliver every message (§1); ends with a **walking skeleton** in staging: an echo bot through the real delivery path that also lists the test chat's messages and members through Graph (app-only token with RSC), logging counts only, and records which messages Teams really delivers |
 | 003 | `llm-providers` | `LLMProvider` interface; one OpenAI-compatible client (`openai` SDK) with presets for OpenAI, LiteLLM, OpenRouter and Ollama; Chat Completions or Responses API per profile (stateless); per-model limits; a provider check that reports but never gates; stub tests for every preset over both APIs, end-to-end tests for the production provider (§4.1) |
-| 004 | `chat-summary` | @mention handler, "Working on it…" message replaced by the result, hard timeout, in-flight records in Redis swept by any pod, private delivery (targeted message, one-on-one fallback), Graph history fetch clamped to the requester's own visible history (saying so when the window is shortened, and telling a member added without history how to get it), meeting-chat detection, preprocessing, prompt-injection handling (§10), summarization through `LLMProvider` with chunking; an **evaluation set** of synthetic transcripts with expected key points, decisions and action-item owners, including injection cases; the content canary test (constitution principle VI), which also pushes the marker through a message that isn't a command |
+| 004 | `chat-summary` | @mention handler, "Working on it…" message replaced by the result, hard timeout, in-flight records in Redis swept by any pod, private delivery (targeted message, one-on-one fallback), Graph history fetch clamped to the requester's own visible history (saying so when the window is shortened, and telling a member added without history how to get it), meeting-chat detection, preprocessing, prompt-injection handling (§10), summarization through `LLMProvider` with chunking; an **evaluation set** of synthetic transcripts with expected key points, decisions and action-item owners, including injection cases; the content canary test (constitution principle VI), which also pushes the marker through a message that isn't a command, and through a one-on-one message that is no valid command |
 | 005 | `summary-commands` | Time windows (`last 3 days`), last N messages (within the same visibility clamp), `help`, default scope, guard rails shared through Redis (caps, rate limit, one summary per requester at a time) |
 | 006 | `deployment` | Production hardening of the walking skeleton from spec 002: Docker image with `tiktoken` encodings baked in, Kubernetes manifests, Redis, secrets, CI, the delivery path from step 0 and the spike (HTTPS ingress, the Option B relay, or socket mode with at least 2 and at most 4 connected pods including rollout surge, with an explicit strategy such as 3 replicas with `maxSurge: 1`, or 4 replicas with `maxSurge: 0` and `maxUnavailable: 1`), production bot, observability |
 | TBD | `anthropic-provider` | Later phase: Anthropic on its native client (§4.1) |
