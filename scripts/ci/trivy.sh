@@ -5,4 +5,6 @@
 set -eu
 cd "$(dirname "$0")/../.."
 
+# --skip-dirs .venv: the virtual environment holds the installed copies of what uv.lock
+# already lists, so scanning it would report each package twice.
 trivy fs --scanners vuln,misconfig --severity HIGH,CRITICAL --exit-code 1 --skip-dirs .venv .

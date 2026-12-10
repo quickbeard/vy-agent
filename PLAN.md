@@ -213,6 +213,14 @@ Rules:
 OpenAI-compatible shim, so Claude-specific features (adaptive thinking, effort, prompt caching,
 refusal handling) stay available.
 
+**Approved providers:** the constitution (principle I) requires every provider that receives real
+chat content to be approved first and listed here. None is approved yet; the step 0 checklist
+names the production provider.
+
+| Provider | Approved for | Approver | Date |
+|---|---|---|---|
+| (none yet) | | | |
+
 **Data policy:** sending chat content to a cloud provider is a decision per provider (§10). Ollama,
 or a LiteLLM proxy in front of self-hosted models, keeps it inside your own network.
 
@@ -385,18 +393,17 @@ Claude Code integration.
 
 ```bash
 uv tool install specify-cli
-specify init --here --force --integration claude   # run on a clean branch; review the diff
-specify extension add git                           # creates the numbered feature branch on specify
+specify init --here --force --non-interactive --integration claude --extension git
 ```
+
+Done in step 0 with Spec Kit 1.5.0. The git extension creates the numbered feature branch when
+a spec is created; its automatic commits are off.
 
 This adds `.specify/` (templates, scripts, constitution) and Claude Code skills under
 `.claude/skills/speckit-*/`.
 
-**Constitution:** `.specify/memory/constitution.md` (version 1.0.0) is the authority. Its seven
-principles: I. Security and privacy first (non-negotiable); II. Chat content is untrusted input;
-III. Channel- and provider-agnostic core; IV. Stateless by default; V. Automated quality gates;
-VI. Observable without content; VII. Configuration over code, reversible decisions. Each plan's
-Constitution Check names the principles it touches.
+**Constitution:** [`.specify/memory/constitution.md`](.specify/memory/constitution.md) is the
+authority. Every plan's Constitution Check lists each of its principles.
 
 **Per-feature loop**, run in Claude Code. The steps are grouped into two document pull requests,
 then one pull request per implementation phase:
@@ -429,9 +436,9 @@ backbone every feature follows.
 |---|---|---|
 | 001 | `socket-mode-spike` | Timeboxed spike from §6, only in full if inbound traffic is forbidden; a one-page research note and a delivery decision |
 | — | `relay-delivery` (conditional) | Only if step 0 forbids inbound traffic and Option B is adopted: the receiver in Azure, the queue or request/response relay, Vy's relay host, end-to-end token checks (flagged for security review), and a justification of the queue's short retention under constitution principle IV. Written as soon as the spike decides, and done before spec 002's walking skeleton, which must run through it; numbered when written |
-| 002 | `bot-foundation` | FastAPI app with the Agents SDK, config, delivery abstraction (`http`/`relay`/`socket`), command routing that later Teams features plug into, Redis for deduplication on activity `id`, graceful shutdown on `SIGTERM`, health endpoint, logging, Teams app manifest with the RSC permissions `ChatMessage.Read.Chat` and `ChatMember.Read.Chat` (plus whatever meeting-chat detection needs, decided here), dev bot registration; ends with a **walking skeleton** in staging: an echo bot through the real delivery path that also lists the test chat's messages and members through Graph (app-only token with RSC), logging counts only |
+| 002 | `bot-foundation` | FastAPI app with the Agents SDK, config, delivery abstraction (`http`/`relay`/`socket`), command routing that later Teams features plug into, Redis for deduplication on activity `id`, graceful shutdown on `SIGTERM`, health endpoint, logging, a `Settings` class with `.env.example`, a tenant check, the decline-everything switch, local unauthenticated testing only on loopback, an automated import check for the core's boundary, Teams app manifest with the RSC permissions `ChatMessage.Read.Chat` and `ChatMember.Read.Chat` (plus whatever meeting-chat detection needs, decided here), dev bot registration; ends with a **walking skeleton** in staging: an echo bot through the real delivery path that also lists the test chat's messages and members through Graph (app-only token with RSC), logging counts only |
 | 003 | `llm-providers` | `LLMProvider` interface; one OpenAI-compatible client (`openai` SDK) with presets for OpenAI, LiteLLM, OpenRouter and Ollama; Chat Completions or Responses API per profile (stateless); per-model limits; a provider check that reports but never gates; stub tests for every preset over both APIs, end-to-end tests for the production provider (§4.1) |
-| 004 | `chat-summary` | @mention handler, "Working on it…" message replaced by the result, hard timeout, in-flight records in Redis swept by any pod, Graph history fetch clamped to what every member can see (and saying so when the window is shortened), meeting-chat detection, preprocessing, prompt-injection handling (§10), summarization through `LLMProvider` with chunking; an **evaluation set** of synthetic transcripts with expected key points, decisions and action-item owners, including injection cases |
+| 004 | `chat-summary` | @mention handler, "Working on it…" message replaced by the result, hard timeout, in-flight records in Redis swept by any pod, Graph history fetch clamped to what every member can see (and saying so when the window is shortened), meeting-chat detection, preprocessing, prompt-injection handling (§10), summarization through `LLMProvider` with chunking; an **evaluation set** of synthetic transcripts with expected key points, decisions and action-item owners, including injection cases; the content canary test (constitution principle VI) |
 | 005 | `summary-commands` | Time windows (`last 3 days`), last N messages (within the same visibility clamp), `help`, default scope, guard rails shared through Redis (caps, rate limit, one summary per chat at a time) |
 | 006 | `deployment` | Production hardening of the walking skeleton from spec 002: Docker image with `tiktoken` encodings baked in, Kubernetes manifests, Redis, secrets, CI, the delivery path from step 0 and the spike (HTTPS ingress, the Option B relay, or socket mode with at least 2 and at most 4 connected pods including rollout surge, with an explicit strategy such as 3 replicas with `maxSurge: 1`, or 4 replicas with `maxSurge: 0` and `maxUnavailable: 1`), production bot, observability |
 | TBD | `anthropic-provider` | Later phase: Anthropic on its native client (§4.1) |
@@ -560,6 +567,10 @@ Step 4 rolls Vy out to a few teams. Before it starts, spec 006 sets:
     meeting chat reaches the bot as a group chat, so spec 004 needs a detection rule: for example
     the meeting details on the incoming activity, or the chat's `chatType` in Graph. The Graph route
     may need another permission, so the choice is made in spec 002, before the manifest is fixed.
+- **Accepted residual risk:** a summary stays in the chat. A member added later, with a shorter
+  visible history, can read a summary that covers messages from before their own window. The
+  clamp protects the members present when the summary is posted, which is the scope the
+  constitution sets ("current members").
 - **Prompt injection:** chat content is untrusted input and can contain attacker-written text
   (phishing bodies, log lines, URLs). In Phase 1a the damage is limited to the output: a misleading
   summary, or a malicious link or @mention posted in Vy's voice. So:
