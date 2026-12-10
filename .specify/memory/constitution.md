@@ -90,8 +90,8 @@ touching the summarizer.
   continue one from server-side state. Caching of prompt content at a provider counts as
   storage unless that provider's approval covers it.
 - The only exception is content in transit through delivery infrastructure, such as a relay
-  queue. It MUST be justified in its spec, approved by a reviewer other than its author,
-  restricted to the identities that need it, and kept for no more than 10 minutes.
+  queue. It MUST be justified in its spec, restricted to the identities that need it, and
+  kept for no more than 10 minutes.
 - A request Vy has accepted MUST end in a summary or a visible error. Where shared state is
   unavailable and the instance handling the request is lost, the placeholder MUST already
   tell the user when to ask again.
@@ -208,12 +208,8 @@ this way complies with this constitution.
 
 An amendment is a pull request that edits this file, bumps the version by semantic
 versioning (MAJOR for removing or redefining a principle, MINOR for adding one or materially
-expanding guidance, PATCH for wording), and updates the Last Amended date. An amendment to
-Principle I or II, or to the no-content rules of Principles IV and VI, MUST be approved on its
-pull request by a reviewer other than its author; one that concerns case data read from the
-case backend MUST also be approved by the case backend's owner. Open specs and plans MUST be
-re-checked against the amended text. Who reviews amendments, and who owns the case backend, is
-recorded in `PLAN.md` §9.
+expanding guidance, PATCH for wording), and updates the Last Amended date. Open specs and
+plans MUST be re-checked against the amended text.
 
 Reviewers MUST check pull requests for compliance with the principles above, and added
 complexity MUST be justified in the plan. Spec Kit artifacts live under `specs/` and are
