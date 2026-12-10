@@ -71,18 +71,7 @@ specify init --here --force --non-interactive --integration claude --extension g
 
 `specify init` adds `.specify/` (templates, scripts, the constitution) and the Claude Code skills under `.claude/skills/speckit-*/`. The git extension creates the numbered feature branch when a spec is created; its automatic commits are all off, so commits stay manual. A new clone needs nothing more than the skills that are committed; install `specify-cli` only to upgrade Spec Kit (see its upgrade guide), on a branch of its own.
 
-Next, write the constitution on a fresh branch (`git switch -c docs/constitution`). Start from the principles proposed in [PLAN.md §7](PLAN.md#7-development-process-spec-kit):
-
-```text
-/speckit-constitution Security and privacy first (least privilege, RSC over tenant-wide permissions,
-no message content in logs, secrets only from the secret store, summaries never reveal content that
-any recipient cannot see, chat content treated as untrusted input to the model); channel- and
-provider-agnostic core (channels, delivery modes and LLM providers are adapters); stateless by
-default (no chat content stored; metadata in Redis with TTLs is allowed); test-first for core logic;
-observable without content; simple and reversible.
-```
-
-Commit as `docs: add constitution`, then open a PR and merge it. The constitution lives in `.specify/memory/constitution.md`. To change it later, open a pull request that also bumps its version.
+The constitution, `.specify/memory/constitution.md`, sets the principles every spec and plan is checked against: security and privacy first, content Vy reads as untrusted input, a channel- and provider-agnostic core, statelessness, the quality gates, observability without content, and simple, configurable, reversible design. To change it, run `/speckit-constitution` with the change on a branch of its own and open a pull request that also bumps its version (MAJOR, MINOR or PATCH, as its Governance section says).
 
 ### Finding the current feature
 
@@ -134,17 +123,19 @@ The example is spec 004, chat summaries, from the backlog in [PLAN.md §7](PLAN.
 **1. Specify.** Describe the feature in one paragraph. The git extension creates the numbered branch, and the skill writes `specs/004-chat-summary/spec.md` plus a spec quality checklist, `checklists/requirements.md`.
 
 ```text
-/speckit-specify Chat summaries in Teams group chats. When a user @mentions Vy with "summarize",
-Vy acknowledges at once (within the HTTPS or socket-mode deadline), posts "Working on it…", and
-fetches the chat's messages from Microsoft Graph (RSC ChatMessage.Read.Chat, last 24 hours by
-default), starting no earlier than what every current member can see. It drops system messages and
-its own, summarizes through the LLMProvider interface (spec 003), with the transcript passed as
-delimited data, and replaces "Working on it…" with a plain-text summary labelled as AI-generated:
-key points, decisions, action items with owners, open questions. Out of scope: custom time windows
-and commands (spec 005), Teams channels, meeting chats, storing chat content.
+/speckit-specify Chat summaries in Teams group chats, delivered privately. When a user @mentions
+Vy with "summarize", Vy acknowledges at once (within the HTTPS or socket-mode deadline) and shows
+"Working on it…" to that user only, as a Teams targeted message, falling back to the user's
+one-on-one chat with Vy. It fetches the chat's messages from Microsoft Graph (RSC
+ChatMessage.Read.Chat, last 24 hours by default), starting no earlier than the requester's own
+visible history. It drops system messages and its own, summarizes through the LLMProvider
+interface (spec 003), with the transcript passed as delimited data, and replaces "Working on it…"
+with a private plain-text summary labelled as AI-generated: key points, decisions, action items
+with owners, open questions. Out of scope: custom time windows and commands (spec 005), a summary
+shared with the whole chat, Teams channels, meeting chats, storing chat content.
 ```
 
-**2. Clarify** (optional). Asks up to five questions about underspecified areas and writes the answers back into `spec.md` under a `## Clarifications` section. For chat summaries, expect questions such as the summary language and what to do when a member's visible history can't be read.
+**2. Clarify** (optional). Asks up to five questions about underspecified areas and writes the answers back into `spec.md` under a `## Clarifications` section. For chat summaries, expect questions such as the summary language and what to do when the requester's visible history can't be read.
 
 ```text
 /speckit-clarify
@@ -163,7 +154,7 @@ Merge it. **Recreate the branch** before pull request 2.
 
 Run the four steps on the same branch, reviewing each output as you go, then open one pull request for all of them.
 
-**3. Plan.** Reads the spec and the constitution and writes `plan.md`, `research.md`, `data-model.md`, `contracts/`, and `quickstart.md`. Check that the plan's Constitution Check names the principles it touches. Give the technical choices from [PLAN.md](PLAN.md) as the argument:
+**3. Plan.** Reads the spec and the constitution and writes `plan.md`, `research.md`, `data-model.md`, `contracts/`, and `quickstart.md`. Check that the plan's Constitution Check has a line for every principle. Give the technical choices from [PLAN.md](PLAN.md) as the argument:
 
 ```text
 /speckit-plan Python 3.12 with uv; FastAPI with microsoft-agents-hosting-fastapi; delivery through

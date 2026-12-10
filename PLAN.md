@@ -14,8 +14,8 @@ developed with **Spec-Kit** (spec-driven development) and runs on **Kubernetes**
 
 | Phase | Channel | Capability | Order |
 |---|---|---|---|
-| 1a | Microsoft Teams (group chats) | `@vy summarize`: summarize the chat over a time window or the last N messages; presets for OpenAI, LiteLLM, OpenRouter and Ollama, over Chat Completions or the Responses API; the one named in step 0 is tested end to end, the rest are stub-tested (§4.1) | First release |
-| 1b | Microsoft Teams | Further Teams features: **to be defined**, waiting on stakeholder feedback | After 1a |
+| 1a | Microsoft Teams (group chats) | `@vy summarize`: summarize the chat over a time window or the last N messages, delivered privately to the requester (§3); presets for OpenAI, LiteLLM, OpenRouter and Ollama, over Chat Completions or the Responses API; the one named in step 0 is tested end to end, the rest are stub-tested (§4.1) | First release |
+| 1b | Microsoft Teams | Further Teams features: two candidates so far (the missing-history nudge and shared catch-ups, below); the rest **to be defined**, waiting on stakeholder feedback | After 1a |
 | 2 | Outlook | Summarize email conversations (shape decided in its own spec, see §8) | After all Teams features |
 | — | All channels | Anthropic as an LLM provider, on its native client (§4.1) | A later phase; order relative to 1b to be decided |
 
@@ -24,6 +24,80 @@ Some of these may come back as Phase 1b features once feedback is in.
 
 Phase 1b features will be added to this plan, and to the backlog in §7, as feedback arrives. Each
 one gets its own Spec-Kit spec.
+
+### Phase 1b candidates
+
+Both answer the same gap: a member added to a chat without its history gets summaries only from
+the moment they joined (§10), because Teams hides the earlier messages from them on purpose. The
+person who added them chose that, so Vy never overrides it on the newcomer's own request.
+
+| Feature | What it does | Constitution |
+|---|---|---|
+| **Missing-history nudge** (small) | When someone is added without history, Vy sends the person who added them a private note, at the moment the fix is cheapest | Within principle I: a private note to a current member, with no chat content |
+| **Shared catch-up** | A member who can see the history shares a summary with a newcomer on purpose, after previewing it | Relaxes principle I, so it needs the security owners' approval and a constitution amendment first |
+
+**Missing-history nudge:**
+- **The note:** "Linh was added without chat history, so Vy can only summarize from now for them.
+  If they need the background, remove them from the chat, then add them again and choose to include
+  chat history." For partial history it names the date ("from 3 Dec"). It names the new members and
+  nothing from the conversation.
+- **Trigger and data:** the members-added update the bot receives, or the "members added" system
+  event in the chat's messages in Graph, tells Vy who added whom. The history date comes from the
+  member list (`conversationMember`), which holds each member's *effective* visible history;
+  Microsoft notes it can differ from the event's value. Where Vy can't tell who added them, it
+  sends nothing.
+- **Only when the adder could have shared more:** a newcomer's effective history is limited by
+  the adder's own. If the newcomer already sees everything the adder can, Vy sends nothing, since
+  re-adding them wouldn't help.
+- **Delivery:** private, like summaries: a targeted message to the person who added them, or their
+  one-on-one chat with Vy. If neither is available, Vy sends nothing rather than posting in the
+  chat.
+- **Limits:** one note per add action, listing everyone added in it; none when the newcomers got
+  full history, when Vy itself is added, or in meeting chats. A person can turn the notes off for
+  themselves; the opt-out lapses after 90 days and is renewed each time it suppresses a note,
+  because every shared-state record must expire (constitution principle IV). Telemetry records
+  counts with opaque IDs only (constitution principle VI).
+
+**Shared catch-up:** `@vy catch up @Linh since Monday`
+1. The sharer must be a member who can see the window; the summary is clamped to the sharer's
+   visible history, not the newcomer's.
+2. Vy shows the summary privately to the sharer first, ending with a text confirmation that names
+   the way to answer: "Send `@vy share` to send this to Linh, or `@vy cancel`. It is cancelled
+   automatically in 5 minutes." No answer means no share.
+   - **Why a command:** in a group chat Vy receives only messages that @mention it, and replies to
+     a targeted message aren't supported, so a bare `share` would never reach it. `@vy share` is
+     public but carries no content. With the manifest's `supportsTargetedMessages` opt-in, the
+     sharer can send it as a private targeted message instead. When the preview went to the
+     sharer's one-on-one chat with Vy, a plain `share` there works, and the prompt says so.
+   - **Why not buttons:** constitution principle II forbids turning model output into cards,
+     Microsoft warns that card interactions in a targeted message can create public activity, and
+     a button click is an invoke activity that relay mode can't answer from a queue.
+   - **Matching:** a sharer has at most one pending share per chat. A second `@vy catch up` in the
+     same chat replaces the first, and Vy says so, so `@vy share` is never ambiguous.
+3. **The previewed text is the text delivered.** It is held in memory on the instance that produced
+   it, never in shared state, for at most the 5 minutes. A confirmation that reaches another
+   instance is passed to the owner through shared state by ID only. If that instance is lost, the
+   sharer gets a visible error and asks again. The share counts as one request from preview to
+   confirmation, which is how it fits "held in memory only while a request is handled"
+   (constitution principle IV); the amendment says so in a sentence.
+4. At confirmation, Vy checks that the newcomer is still a member. Only then does the newcomer
+   receive it, privately, labelled with who shared it and the window it covers ("shared by Minh,
+   covers 9–12 Dec"). If it can't be delivered privately, Vy tells the sharer and sends nothing; it
+   never posts a catch-up in the chat.
+5. Internal members only by default; guests and external members, and meeting chats, only if the
+   security owners decide so. Each share is recorded as telemetry with opaque IDs (who shared,
+   with whom, which window, when), with the retention the security owners set, not as shared
+   state, which must expire.
+
+A simpler variant, if the security owners don't need the label or the record: Vy gives the sharer
+the summary privately, as it already does, and the sharer copies it to the newcomer themselves
+(a targeted message can't be forwarded).
+No state, no constitution amendment, nothing to build beyond a format.
+
+The constitution changes this needs: principle I would allow a summary to cover content a
+recipient can't see only when a member who can see it shares it explicitly, after a preview, and
+the share is recorded. That is a no-deviation rule, so the change is made as an amendment after
+the security owners are named (§9) and agree, not before.
 
 ## 2. Decisions so far
 
@@ -36,6 +110,7 @@ one gets its own Spec-Kit spec.
 | Chat history | Fetched on demand from Microsoft Graph (`GET /chats/{id}/messages`) with the RSC permission `ChatMessage.Read.Chat` | No chat data stored; includes messages from before Vy joined |
 | Hosting | Kubernetes | The cluster has outbound internet access; inbound access depends on the delivery option (§5) |
 | Shared state | Redis, metadata only: activity IDs for deduplication, rate-limit counters, per-chat locks, in-flight summary records, all with TTLs | Vy runs 2–4 pods, so guard rails, deduplication and recovery from a dead pod must be shared; no chat content is stored |
+| Summary delivery | **Private to the requester:** a targeted message in the group chat that only the requester sees, with the requester's one-on-one chat with Vy as the fallback (§3) | The window is clamped to the requester's own visible history, so nobody gets a shortened summary or a refusal because of another member. The Agents SDK sends targeted messages (`send_targeted_activity` in `microsoft-agents-hosting-msteams` 1.10.0), with the one-on-one chat as the fallback |
 | Message delivery | Settled in step 0 (§9) by the infrastructure and security owners. If a filtered inbound endpoint is allowed: **HTTPS endpoint**, as Microsoft recommends for production. If not: a relay in Azure (Option B) by default, or Teams socket mode if the spike adopts it (§5, §6); `VY_DELIVERY=http|relay|socket` | HTTPS delivery is GA and serves every channel; socket mode is a Teams-only public preview that needs no inbound access |
 | Development process | Spec-Kit, one spec per feature (§7) | Specs, plans and tasks are reviewed before code |
 
@@ -88,19 +163,53 @@ Flow of one request:
 2. The activity reaches Vy: as an HTTPS POST from Azure Bot Service (HTTPS mode), or as an
    envelope on a socket Vy opened to ACS (socket mode).
 3. Vy acknowledges at once (an HTTP response, or a reply frame on the socket) and posts a short
-   "Working on it…" message to the chat. Microsoft's documentation says streaming works in one-on-one
+   "Working on it…" message that only the requester sees (private delivery, below). Microsoft's documentation says streaming works in one-on-one
    chats only; recheck this when spec 004 starts.
 4. In a background task, Vy fetches chat messages from Graph (paged, filtered by time) and cleans
    them up: HTML to text, system messages and Vy's own messages dropped, mentions resolved,
-   attachments shown as placeholders. The window never starts before the latest
-   `visibleHistoryStartDateTime` among the chat's current members, because everyone in the chat
-   sees the summary (§10).
+   attachments shown as placeholders. The window never starts before the requester's own
+   `visibleHistoryStartDateTime`, because the requester is the summary's only recipient (§10).
 5. Vy builds a transcript and summarizes it through the configured LLM provider, passing the
    transcript as delimited data, never as instructions (§10). If the transcript is too long, Vy
    summarizes it in chunks, then combines the chunk summaries.
-6. Vy replaces the "Working on it…" message with the summary (or an error), over outbound HTTPS
-   to the activity's `serviceUrl` in every mode: key points, decisions, action items with owners,
-   open questions, rendered as plain text with links defanged and labelled as AI-generated.
+6. Vy replaces the "Working on it…" message with the summary (or an error), privately, over
+   outbound HTTPS to the activity's `serviceUrl` in every mode: key points, decisions, action items
+   with owners, open questions, rendered as plain text with links defanged and labelled as
+   AI-generated.
+
+**Private delivery.** Every summary goes to the person who asked, never to the whole chat:
+- **Targeted message (default):** Vy replies inside the group chat with a message only the
+  requester sees ("Only you can see this message"), which Teams deletes from clients after 24
+  hours. Any agent may send one; no opt-in is needed (the manifest's `supportsTargetedMessages`
+  opt-in is only for *receiving* them). The bot can edit or delete a targeted message but can't
+  change who sees it. The Agents SDK sends one with `TeamsTurnContext.send_targeted_activity`
+  (`microsoft-agents-hosting-msteams` 1.10.0, the version `uv.lock` pins), and its connector adds
+  `isTargetedActivity=true` to the request itself.
+- **Privacy hangs on one entity.** The connector marks a send as targeted only when the activity's
+  channel is Teams and its `entities` include the `activityTreatment` entity with treatment
+  `targeted`; otherwise the same call is an ordinary public message. So Vy always sends through
+  `send_targeted_activity`, appends to `entities` and never replaces them (the AI-generated label
+  is an entity too), and a test asserts `isTargetedActivity=true` on the wire for every
+  placeholder, summary and nudge.
+- **What spec 004 verifies in Teams:**
+  - Editing a targeted message. The SDK's `update_activity` is a plain `PUT` with no targeted
+    parameter; if Teams rejects it, the summary is sent as a second targeted message and the
+    placeholder is deleted.
+  - Sending one outside the original turn: from the background task, and from the sweep on
+    another instance. Microsoft shows the proactive case only in C#.
+  - That a second member of the test chat can't see it, in the Teams client and when listing the
+    chat's messages through Graph with their own account.
+  - That the requester sees it on the mobile client.
+  - That the feedback buttons and the AI-generated label show on it.
+- **One-on-one fallback:** where a targeted message can't be sent (a send fails, or a check
+  above fails), Vy sends the summary to the requester's personal chat with Vy, as Microsoft's
+  documentation also suggests. Vy is pre-installed in the personal scope for the pilot group
+  through the Teams admin's app setup policy (spec 002), because Vy doesn't install itself for
+  users, which would need another permission (constitution principle I). If neither works, Vy tells
+  the requester in a short notice with no content and sends nothing; it never posts the summary in
+  the chat (constitution principle I).
+- A summary shared with the whole chat, clamped to what every member can see, can come later as
+  an explicit command (for example `@vy summarize for everyone`), as a Phase 1b candidate.
 
 Acknowledging first and replying later is required: Bot Service waits about 15 s for an answer,
 and in socket mode the reply frame must arrive within the envelope's `deadlineMs` (25 s today).
@@ -210,8 +319,18 @@ Rules:
    other presets are documented as stub-tested.
 
 **Later phase: Anthropic.** A second `LLMProvider` on the official `anthropic` SDK, not an
-OpenAI-compatible shim, so Claude-specific features (adaptive thinking, effort, prompt caching,
-refusal handling) stay available.
+OpenAI-compatible shim, so Claude-specific features (adaptive thinking, effort, refusal
+handling, and prompt caching where the provider's approval covers it, per constitution principle
+IV) stay available.
+
+**Approved providers:** the constitution (principle I) requires every provider that receives real
+chat content to be approved first and listed here, per model, with its retention terms. A change
+of production model or provider also records its prompt-injection evaluation here (principle
+II). None is approved yet; the step 0 checklist names the production provider.
+
+| Provider | Models | Approved for | Retention terms | Approver | Date | Injection evaluation |
+|---|---|---|---|---|---|---|
+| (none yet) | | | | | | |
 
 **Data policy:** sending chat content to a cloud provider is a decision per provider (§10). Ollama,
 or a LiteLLM proxy in front of self-hosted models, keeps it inside your own network.
@@ -291,16 +410,20 @@ the copied code.
   (below).
 - **Inbound traffic is forbidden:** the full spike below runs.
 
-**Local development** is settled in step 0 as well:
+**Local development** is settled in step 0 as well. Only the Playground setup may skip
+authentication, because it runs with no bot credentials at all (constitution principle I); every
+setup with a dev bot's credentials authenticates and checks the tenant.
 - **Dev tunnels allowed on developer machines:** each developer runs Vy locally behind a tunnel,
-  against their own dev bot registration.
+  against their own dev bot registration, with authentication and the tenant check on.
 - **Tunnels not allowed:** local work uses the Microsoft 365 Agents Playground, which talks to the
-  bot on the developer's machine (to verify in step 0 that it needs no tunnel). It can't reach
+  bot on the developer's machine (to verify in step 0 that it needs no tunnel), with no bot
+  credentials configured and without authentication. It can't reach
   Teams-only features such as RSC and Graph chat history, so tests in real Teams run on the staging
   walking skeleton (spec 002). If the spike adopts socket mode, it also serves local development.
 - **Relay mode, if Option B is adopted:** each developer's own dev bot points at a per-developer
-  queue or relay link, which gives real Teams traffic on a laptop with outbound connections only.
-  Where tunnels aren't allowed, this is closer to production than the Agents Playground.
+  queue or relay link, which gives real Teams traffic on a laptop with outbound connections only,
+  with authentication and the tenant check on. Where tunnels aren't allowed, this is closer to
+  production than the Agents Playground.
 
 **Goal:** prove or disprove that Vy, built on the Agents SDK, can receive Teams group-chat messages
 over socket mode in the target tenant. Also measure what running it would take.
@@ -385,26 +508,17 @@ Claude Code integration.
 
 ```bash
 uv tool install specify-cli
-specify init --here --force --integration claude   # run on a clean branch; review the diff
-specify extension add git                           # creates the numbered feature branch on specify
+specify init --here --force --non-interactive --integration claude --extension git
 ```
+
+Done in step 0 with Spec Kit 1.5.0. The git extension creates the numbered feature branch when
+a spec is created; its automatic commits are off.
 
 This adds `.specify/` (templates, scripts, constitution) and Claude Code skills under
 `.claude/skills/speckit-*/`.
 
-**Constitution** (`/speckit-constitution`). Proposed principles:
-1. **Security and privacy first:** least-privilege permissions (RSC over tenant-wide permissions),
-   no message content in logs, secrets only from the secret store, a summary never reveals content
-   that any recipient can't see, and chat content is treated as untrusted input to the model.
-2. **Channel- and provider-agnostic core:** summarization and business logic never depend on a
-   channel, delivery mode, or LLM vendor; channels, transports and LLM providers are adapters.
-3. **Stateless by default:** no chat content stored unless a spec justifies it. Shared metadata
-   (IDs, counters, locks) in Redis, with TTLs, is allowed.
-4. **Test-first for core logic:** preprocessing, chunking, prompt assembly and command parsing have
-   unit tests before implementation; Graph and LLM providers are mocked at the HTTP layer.
-5. **Observable:** every request is traceable by IDs, latency and token counts, without content.
-6. **Simple and reversible:** prefer configuration switches (`VY_DELIVERY`, model name) over forks;
-   record notable decisions in this plan.
+**Constitution:** [`.specify/memory/constitution.md`](.specify/memory/constitution.md) is the
+authority. Every plan's Constitution Check lists each of its principles.
 
 **Per-feature loop**, run in Claude Code. The steps are grouped into two document pull requests,
 then one pull request per implementation phase:
@@ -436,14 +550,16 @@ backbone every feature follows.
 | # | Spec | Summary |
 |---|---|---|
 | 001 | `socket-mode-spike` | Timeboxed spike from §6, only in full if inbound traffic is forbidden; a one-page research note and a delivery decision |
-| — | `relay-delivery` (conditional) | Only if step 0 forbids inbound traffic and Option B is adopted: the receiver in Azure, the queue or request/response relay, Vy's relay host, end-to-end token checks (flagged for security review), and a justification of the queue's short retention under principle 3. Written as soon as the spike decides, and done before spec 002's walking skeleton, which must run through it; numbered when written |
-| 002 | `bot-foundation` | FastAPI app with the Agents SDK, config, delivery abstraction (`http`/`relay`/`socket`), command routing that later Teams features plug into, Redis for deduplication on activity `id`, graceful shutdown on `SIGTERM`, health endpoint, logging, Teams app manifest with the RSC permissions `ChatMessage.Read.Chat` and `ChatMember.Read.Chat` (plus whatever meeting-chat detection needs, decided here), dev bot registration; ends with a **walking skeleton** in staging: an echo bot through the real delivery path that also lists the test chat's messages and members through Graph (app-only token with RSC), logging counts only |
+| — | `relay-delivery` (conditional) | Only if step 0 forbids inbound traffic and Option B is adopted: the receiver in Azure, the queue or request/response relay, Vy's relay host, end-to-end token checks (flagged for security review), and a justification of the queue's short retention under constitution principle IV. Written as soon as the spike decides, and done before spec 002's walking skeleton, which must run through it; numbered when written |
+| 002 | `bot-foundation` | FastAPI app with the Agents SDK, config, delivery abstraction (`http`/`relay`/`socket`), command routing that later Teams features plug into, Redis for deduplication on activity `id`, graceful shutdown on `SIGTERM`, health endpoint, logging, a `Settings` class with `.env.example`, a tenant check, the decline-everything switch, local unauthenticated testing only on loopback, an automated import check for the core's boundary, Teams app manifest with the `personal` scope (pre-installed for the pilot group through the Teams admin's app setup policy, for the one-on-one fallback) and the RSC permissions `ChatMessage.Read.Chat` and `ChatMember.Read.Chat` (plus whatever meeting-chat detection needs, decided here), dev bot registration; ends with a **walking skeleton** in staging: an echo bot through the real delivery path that also lists the test chat's messages and members through Graph (app-only token with RSC), logging counts only |
 | 003 | `llm-providers` | `LLMProvider` interface; one OpenAI-compatible client (`openai` SDK) with presets for OpenAI, LiteLLM, OpenRouter and Ollama; Chat Completions or Responses API per profile (stateless); per-model limits; a provider check that reports but never gates; stub tests for every preset over both APIs, end-to-end tests for the production provider (§4.1) |
-| 004 | `chat-summary` | @mention handler, "Working on it…" message replaced by the result, hard timeout, in-flight records in Redis swept by any pod, Graph history fetch clamped to what every member can see (and saying so when the window is shortened), meeting-chat detection, preprocessing, prompt-injection handling (§10), summarization through `LLMProvider` with chunking; an **evaluation set** of synthetic transcripts with expected key points, decisions and action-item owners, including injection cases |
-| 005 | `summary-commands` | Time windows (`last 3 days`), last N messages (within the same visibility clamp), `help`, default scope, guard rails shared through Redis (caps, rate limit, one summary per chat at a time) |
+| 004 | `chat-summary` | @mention handler, "Working on it…" message replaced by the result, hard timeout, in-flight records in Redis swept by any pod, private delivery (targeted message, one-on-one fallback), Graph history fetch clamped to the requester's own visible history (saying so when the window is shortened, and telling a member added without history how to get it), meeting-chat detection, preprocessing, prompt-injection handling (§10), summarization through `LLMProvider` with chunking; an **evaluation set** of synthetic transcripts with expected key points, decisions and action-item owners, including injection cases; the content canary test (constitution principle VI) |
+| 005 | `summary-commands` | Time windows (`last 3 days`), last N messages (within the same visibility clamp), `help`, default scope, guard rails shared through Redis (caps, rate limit, one summary per requester at a time) |
 | 006 | `deployment` | Production hardening of the walking skeleton from spec 002: Docker image with `tiktoken` encodings baked in, Kubernetes manifests, Redis, secrets, CI, the delivery path from step 0 and the spike (HTTPS ingress, the Option B relay, or socket mode with at least 2 and at most 4 connected pods including rollout surge, with an explicit strategy such as 3 replicas with `maxSurge: 1`, or 4 replicas with `maxSurge: 0` and `maxUnavailable: 1`), production bot, observability |
 | TBD | `anthropic-provider` | Later phase: Anthropic on its native client (§4.1) |
-| TBD | Phase 1b Teams features | To be added after feedback; one spec per feature |
+| TBD | `missing-history-nudge` | Phase 1b candidate (§1): a private note to whoever added a member without history; no chat content |
+| TBD | `shared-catch-up` | Phase 1b candidate (§1): a member shares a previewed summary with a newcomer; needs the security owners' approval and a constitution amendment first |
+| TBD | Other Phase 1b Teams features | To be added after feedback; one spec per feature |
 | TBD | `outlook-channel` | Phase 2: Outlook (see §8), after the Teams features |
 
 Spec-Kit numbers specs in the order they are created, so the specs after 006 get their numbers
@@ -466,7 +582,7 @@ settle there:
 - **Delivery:** Outlook traffic comes through Azure Bot Service over HTTPS, so Option A or B (§5)
   must be in production by then.
 
-Because the summarizer core is channel- and provider-agnostic (constitution principle 2), Phase 2
+Because the summarizer core is channel- and provider-agnostic (constitution principle III), Phase 2
 should mostly add a channel adapter and a mail-history source.
 
 ## 9. Roadmap
@@ -485,10 +601,18 @@ should mostly add a channel adapter and a mail-history source.
 
 ### Step 0 checklist
 
-Settle these in one meeting before spec 001 starts:
+Settle these in one meeting before spec 001 starts. The constitution gives the **security
+owners** approvals of their own (content in transit, amendments to the content rules), so the
+first answer names them here.
+
+**Security owners:** not yet named. Until they are, the content rules of the constitution
+(principles I and II, and the no-content rules of IV and VI) are not amended. Once named, they
+review those rules and their review is recorded here with its date; any change they ask for is
+the constitution's first amendment.
 
 | Question | Owner | What the answer decides |
 |---|---|---|
+| Who are the security owners? | Product owner | Who approves what the constitution reserves to them; recorded in this section |
 | Is a filtered inbound endpoint allowed? | Infrastructure and security | Option A in production, or the full spike (§6) |
 | Is an Azure-hosted receiver with a queue (Option B) acceptable, and under what conditions (subscription, region, retention)? | Infrastructure and security | Whether Option B can be the default when inbound is forbidden; without A or B, Outlook has no delivery path |
 | Are dev tunnels allowed on developer machines? | Security | Local development setup (§6) |
@@ -496,6 +620,7 @@ Settle these in one meeting before spec 001 starts:
 | Are RSC consent for chats and custom app upload enabled? | M365 admin | Whether Vy can be installed at all |
 | Where may the dev, staging and production bots be installed? | M365 admin and security | Test chats only for dev and staging; the pilot group first for production (§10) |
 | What does Outlook support today, and would any answer reopen the framework decision? | Engineering | §2 and §8; must be settled before stage 2 of the spike |
+| May members share catch-ups with newcomers, and with whom (internal members, guests, external members)? Do shares need a "shared by" label and an audit record, and how long is that record kept? | Security owners | Whether the shared catch-up (§1) is built, in its full form (with the amendment) or the simpler copy-it-yourself variant |
 | Does the Agents Playground work without a tunnel? | Engineering | Local development when tunnels aren't allowed (§6) |
 | Does `GET /chats/{id}/messages` (and the members list) succeed with the RSC token in the test chat, or is a protected-API access request needed? | Engineering | Whether a request form, with its lead time, is on the critical path; Microsoft's [Teams API licensing page](https://learn.microsoft.com/graph/teams-licenses) says the Teams APIs it lists have not been metered since 25 August 2025, so billing setup isn't needed |
 | What is the longest acceptable delay before "Working on it…" appears? | Product owner | The target the Option B paper design is compared against (§6); set before the estimate, so the target can't be fitted to it |
@@ -506,13 +631,13 @@ Step 4 rolls Vy out to a few teams. Before it starts, spec 006 sets:
 - **Success criteria**, with targets agreed with the stakeholders: the share of requests that end in
   a summary (not an error or a timeout), the time to summary, a usefulness rating, and the LLM cost
   per summary. The pilot's results are the input for the Phase 1b decisions.
-- **Feedback path:** a rating on each summary (for example Teams' feedback buttons on bot messages)
-  and a way to report a wrong or misleading summary. The product owner reads the reports weekly.
-  Teams doesn't store feedback, so Vy emits each rating as a telemetry event (metadata only), with
-  no new database. Ratings and counts are metadata, so this fits principle 3; a report carries no
-  chat content unless the user adds it. Feedback clicks are invoke activities, which matters in
+- **Feedback path:** a rating on each summary (for example Teams' feedback buttons on bot messages).
+  Teams doesn't store feedback, so Vy emits each rating as a telemetry event, with no new
+  database. Vy records the rating only and discards any free text, as constitution principle VI
+  requires. A wrong or misleading summary is reported by the user to the product owner directly,
+  outside Vy; the product owner reviews ratings and reports weekly. Feedback clicks are invoke activities, which matters in
   relay mode (§5). Spec 004 checks that the feedback buttons and Teams' native AI-generated label
-  still show on a message edited from "Working on it…" into the summary; if they do, the native
+  show on the private summary (a targeted message, or the one-on-one fallback); if they do, the native
   label can replace the text label.
 - **Off switch:** a configuration flag that makes Vy decline every request with a short notice,
   usable by the on-call engineer and the security owners within minutes; and, as the last resort,
@@ -551,23 +676,34 @@ Step 4 rolls Vy out to a few teams. Before it starts, spec 006 sets:
     (managed identities or scoped keys, never a shared root key).
   - **Content at rest:** a queue holds each incoming activity, including the text of the @mention,
     until Vy pulls it. Its time-to-live is a few minutes, and the `relay-delivery` spec justifies it
-    under principle 3. A request/response relay holds nothing at rest.
+    under constitution principle IV. A request/response relay holds nothing at rest.
 - Outbound: only Microsoft identity, Bot Connector, Graph, the enabled LLM provider hosts, in socket
   mode the socket hosts above, and in relay mode the relay or Service Bus hosts.
-- **Who can see a summary:** the summary is posted to the whole chat, so it must not reveal anything
-  that **any** current member can't see. Vy lists the chat's members (Graph, app-only, RSC
-  `ChatMember.Read.Chat`) and starts the summary window no earlier than the latest
-  `visibleHistoryStartDateTime` among them. When that shortens the window, the summary says so
-  ("covers messages since <date>, because not every member can see earlier ones"); if it leaves
-  nothing to summarize, Vy says that. Selecting "the last N messages" (spec 005) respects the same
-  clamp.
+- **Who can see a summary:** only the requester, through private delivery (§3), so the summary must
+  not reveal anything the requester can't see. Vy reads the requester's membership in the chat
+  (Graph, app-only, RSC `ChatMember.Read.Chat`) and starts the summary window no earlier than their
+  `visibleHistoryStartDateTime`. A member added without chat history gets a summary from when they
+  joined, which is everything they can see; no one else's history shortens it. When the clamp
+  shortens the requested window, the summary says so ("covers messages since <date>, when you
+  joined"); if it leaves nothing to summarize, Vy says that. Only when the clamp actually shortened
+  the window they asked for, Vy also tells them why and how to get more, with no chat content:
+  "Earlier messages were hidden from you when you were added. A member who can see them can remove
+  you and add you again with chat history."
+  Selecting "the last N messages" (spec 005) respects the same clamp.
   Proposed defaults, to confirm with the security owners:
-  - Guests and external members are recipients like anyone else, so the same rule covers them. If a
-    member's visible history can't be read, Vy declines rather than guesses.
+  - Guests and external members are requesters like anyone else, so the same rule covers them. If
+    the requester's visible history can't be read, Vy declines rather than guesses.
   - Meeting chats are out of scope for Phase 1a; Vy replies that it doesn't summarize them yet. A
     meeting chat reaches the bot as a group chat, so spec 004 needs a detection rule: for example
     the meeting details on the incoming activity, or the chat's `chatType` in Graph. The Graph route
     may need another permission, so the choice is made in spec 002, before the manifest is fixed.
+- **Other members don't see private summaries:** a targeted message is visible only to the
+  requester and is deleted from clients after 24 hours, and the one-on-one fallback is the
+  requester's own chat, so a member added later never sees a summary of messages from before their
+  window. Both remain subject to the organization's retention policies: Microsoft notes that an
+  expired targeted message "might be retained in secure storage based on organizational policy". A future shared summary
+  (`@vy summarize for everyone`) would bring back that risk, and its spec must clamp to every
+  member and accept the risk explicitly.
 - **Prompt injection:** chat content is untrusted input and can contain attacker-written text
   (phishing bodies, log lines, URLs). In Phase 1a the damage is limited to the output: a misleading
   summary, or a malicious link or @mention posted in Vy's voice. So:
@@ -588,8 +724,9 @@ Step 4 rolls Vy out to a few teams. Before it starts, spec 006 sets:
 | Socket mode drops messages while no socket is connected in a region | At least 2 pods, a PodDisruptionBudget, per-region socket-health alerts, a rollout strategy that stays within 4 sockets per region |
 | Socket mode isn't enabled for the tenant, or only for new bots | Check in the spike (question 1) with a newly created bot |
 | RSC consent for group chats may be disabled in the tenant | Confirm with the M365 admin in step 0 |
+| A targeted message is sent as an ordinary public message by mistake | Always `send_targeted_activity`, entities appended never replaced, and a wire-level test on every private send (§3) |
 | Prompt injection through chat content | Delimited transcript, plain-text output with defanged links, no generated @mentions, AI-generated label, injection cases in the evaluation set (§10) |
-| A summary reveals history some members can't see | Window clamped to the latest `visibleHistoryStartDateTime`; defaults for guests, external members and meeting chats to confirm with the security owners (§10) |
+| A summary reveals history the requester can't see | Private delivery to the requester, with the window clamped to their own `visibleHistoryStartDateTime`; defaults for guests, external members and meeting chats to confirm with the security owners (§10) |
 | A pod restart or crash loses a summary in progress | "Working on it…" message, hard timeout, graceful shutdown, in-flight records in Redis swept by any pod (§3) |
 | Local development without tunnels | Step 0 answer; Agents Playground locally, real Teams tests on the staging walking skeleton (§6) |
 | Redis becomes a dependency | Metadata only, with TTLs; authentication and TLS; if it's unavailable, Vy falls back to per-pod limits and logs it |
@@ -600,7 +737,7 @@ Step 4 rolls Vy out to a few teams. Before it starts, spec 006 sets:
 | Model and context window of each other provider | To confirm per provider when it is enabled |
 | Summary language (match the chat, or fixed) | To settle in spec 004 |
 | Default scope of `@vy summarize` | To settle in spec 005 |
-| Which further Teams features (Phase 1b), and in what order | Waiting on stakeholder feedback and the pilot's results (§9); added to §1 and §7 when known |
+| Which further Teams features (Phase 1b), and in what order | Two candidates so far (§1); the rest waits on stakeholder feedback and the pilot's results (§9), added to §1 and §7 when known |
 | Reading chat messages with an app-only token may need a protected-API access request | Checked in step 0 (§9) and proven by the walking skeleton in spec 002 |
 | Option B is the default when inbound is forbidden, but it's the least specified path | Paper design in stage 1 of the spike; conditional `relay-delivery` spec before the walking skeleton (§7) |
 
