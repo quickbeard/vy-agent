@@ -71,18 +71,7 @@ specify init --here --force --non-interactive --integration claude --extension g
 
 `specify init` adds `.specify/` (templates, scripts, the constitution) and the Claude Code skills under `.claude/skills/speckit-*/`. The git extension creates the numbered feature branch when a spec is created; its automatic commits are all off, so commits stay manual. A new clone needs nothing more than the skills that are committed; install `specify-cli` only to upgrade Spec Kit (see its upgrade guide), on a branch of its own.
 
-Next, write the constitution on a fresh branch (`git switch -c docs/constitution`). Start from the principles proposed in [PLAN.md §7](PLAN.md#7-development-process-spec-kit):
-
-```text
-/speckit-constitution Security and privacy first (least privilege, RSC over tenant-wide permissions,
-no message content in logs, secrets only from the secret store, summaries never reveal content that
-any recipient cannot see, chat content treated as untrusted input to the model); channel- and
-provider-agnostic core (channels, delivery modes and LLM providers are adapters); stateless by
-default (no chat content stored; metadata in Redis with TTLs is allowed); test-first for core logic;
-observable without content; simple and reversible.
-```
-
-Commit as `docs: add constitution`, then open a PR and merge it. The constitution lives in `.specify/memory/constitution.md`. To change it later, open a pull request that also bumps its version.
+The constitution, `.specify/memory/constitution.md`, sets the principles every spec and plan is checked against: security and privacy first, untrusted chat content, a channel- and provider-agnostic core, statelessness, the quality gates, content-free observability, and configuration over code. To change it, run `/speckit-constitution` with the change on a branch of its own and open a pull request that also bumps its version (MAJOR, MINOR or PATCH, as its Governance section says).
 
 ### Finding the current feature
 
