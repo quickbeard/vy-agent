@@ -38,9 +38,10 @@ through its API.
 **Settled on 10 Dec 2026:**
 - **Conversations:** group chats and channels. Every member is an internal user of the tenant;
   guests and external members are never in them.
-- **Case backend access:** Vy calls the API with one common read-only account, not with each
-  person's own access. This is interim: the backend's development team (Team Dev) will say whether
-  the API can check one user's access, and the design is revisited then (§11).
+- **Case backend access:** the case API admits only callers with an account, and each account
+  can do only what it has been granted (the backend team, Team Backend, 10 Dec 2026). Team Backend
+  grants Vy an account of its own, and Vy calls the API as that account, not with each person's
+  own access. What the account is granted is being settled with Team Backend (§9).
 - **Tasks:** the case backend doesn't track tasks, so Vy does, within constitution principle IV
   (task tracking, below).
 
@@ -60,7 +61,7 @@ through its API.
 | Group | Features | Constitution | Also needs |
 |---|---|---|---|
 | A | Channels; incident brief and handover; post-incident draft; indicator list; task tracking | Within 1.0.0 | Phase 1a (specs 002–005) |
-| B | Case lookup and linking; a linked case's state in briefs | Case data is outside the content rules today: needs the case-data amendment (below), approved by the security owners | The security owners named (§9); an LLM provider approved for case data; Team Dev's answers (§9) |
+| B | Case lookup and linking; a linked case's state in briefs | Case data is outside the content rules today: needs the case-data amendment (below), approved by the security owners | The security owners named (§9); an LLM provider approved for case data; Vy's account and what it is granted (§9) |
 | C | Questions about the conversation, with links to the source messages | Principle II: the plan confirms its rules hold for a question-and-answer surface; the citation links need the clarification in the amendment (below) | Channel support from group A |
 | D | Opt-in proactive updates: case changes, stale tasks, scheduled briefs | Within 1.0.0 once group B is in; a post to the conversation follows the `for everyone` rule | Groups A and B |
 | E | Writing outside the conversation: briefs or tasks to the case backend, updates by email, indicator enrichment by external services | Not planned: each discloses conversation content outside it, which principle I forbids, so each needs its own amendment of a no-deviation rule | The security owners' agreement |
@@ -124,14 +125,16 @@ an indicator up in an external service (group E).
 
 **Case lookup and linking** (group B): `@vy case 4821`, `@vy link case 4821`,
 `@vy unlink case 4821`.
-- Code parses the command, calls the case API with Vy's read-only account, and renders a fixed set
-  of fields: status, severity, owner, affected assets, and the triaged alerts (a count and the most
+- Code parses the command, calls the case API with Vy's own account, and renders a fixed set of
+  fields: status, severity, owner, affected assets, and the triaged alerts (a count and the most
   severe few). No model is involved, and nothing is stored but the link.
-- **Who can see a case:** the common account can read any case, so anyone who can reach Vy can
-  read any case. Until Team Dev answers, the controls are: the production app is available only to
-  SOC personnel (M365 admin, §9); Vy shows case data only in conversations whose members are all
-  internal users of the tenant, checked on every request; and every lookup is recorded as
-  telemetry with opaque IDs (who, which case, which conversation).
+- **What the account is granted:** reading cases and their alerts, and nothing else: no writes
+  (group E), limited to the cases the SOC handles. Team Backend sets the grant (§9).
+- **Who can see a case:** the API checks Vy's account, not the person asking, so anyone who can
+  reach Vy can read every case the account can. The controls on that: the account's grant above;
+  the production app is available only to SOC personnel (M365 admin, §9); Vy shows case data only
+  in conversations whose members are all internal users of the tenant, checked on every request;
+  and every lookup is recorded as telemetry with opaque IDs (who, which case, which conversation).
 - **Where:** in the conversation, because showing the case to the group is the point. The
   case-data amendment must allow this.
 - **A link** is a Redis record from the conversation's ID to the case's ID: metadata that expires
@@ -169,9 +172,9 @@ It touches no-deviation rules, so the security owners approve it before group B 
 - Principle I gains a disclosure rule for it: case data may be shown only in a conversation where
   Vy is installed and every member is an internal user of the tenant, and sent only to an LLM
   provider approved for case data.
-- Principle I's least permission: until the API can check one user's access, a read-only account
-  limited to the cases the SOC handles is the least the feature needs; the amendment says so and
-  names the residual risk (§11).
+- Principle I's least permission: the API grants access per account, so Vy uses an account of its
+  own, granted reading only and only the cases the SOC handles; that is the least the feature
+  needs. The amendment says so and names the residual risk (§11).
 - Principle II: a link built by code from a message ID the model returned, after checking it
   against the messages Vy fetched, is not model output turned into a live link.
 - Technology Constraints: the case API over `httpx`.
@@ -266,7 +269,7 @@ the security owners are named (§9) and agree, not before.
 | Development process | Spec-Kit, one spec per feature (§7) | Specs, plans and tasks are reviewed before code |
 | Phase 1b scope | The SOC's incident features, in groups A to E (§1) | The stakeholders' requests of 10 Dec 2026 |
 | Conversations (Phase 1b) | Group chats and channels; internal members only | Incidents run in both; guests and external members are never in them |
-| Case backend access | One common read-only account, interim | Team Dev will say whether the API can check one user's access; revisited then (§11) |
+| Case backend access | Vy's own account, granted by Team Backend: reading only, the cases the SOC handles | The API admits only callers with an account, each limited to what it is granted (Team Backend, 10 Dec 2026); the grant is settled in §9 |
 | Task tracking | The conversation is the record; Redis holds an index of IDs and statuses that expires | The case backend doesn't track tasks, and principle IV forbids storing their text (§1) |
 
 ## 3. Architecture
@@ -404,7 +407,7 @@ Because the summary is built in the background, a pod that stops must not lose i
 | Graph | `httpx` with MSAL client-credentials tokens (app-only, RSC) |
 | LLM | The `openai` SDK (`AsyncOpenAI`) for every OpenAI-compatible provider, behind Vy's `LLMProvider` interface (§4.1); the `anthropic` SDK later; `tiktoken` for token budgeting, with a safety margin for non-OpenAI models, and its encoding files baked into the image (`TIKTOKEN_CACHE_DIR`), because it otherwise downloads them on first use |
 | Config and secrets | `pydantic-settings`; secrets from Kubernetes Secrets or the cluster's secret manager |
-| Case backend (Phase 1b) | `httpx` with one read-only service account; the API's host on the allowlist (§1) |
+| Case backend (Phase 1b) | `httpx` with Vy's own account on the case API, granted by Team Backend; the API's host on the allowlist (§1) |
 | Shared state | Redis (metadata only, with TTLs): deduplication, rate limits, per-requester locks, in-flight summary records |
 | Observability | `structlog` and OpenTelemetry; metadata only, never message content |
 | Tests and code quality | `pytest`, `pytest-asyncio`, `respx`; `ruff` (lint and format), `pyright` (types) |
@@ -721,7 +724,7 @@ backbone every feature follows.
 | TBD | `incident-brief` | Group A: the `brief`, `handover` and `report` formats on the summary pipeline, the `for everyone` rule, incident transcripts with injection cases in the evaluation set |
 | TBD | `indicator-list` | Group A: indicators found by code, deduplicated, defanged, each linked to its first message |
 | TBD | `task-tracking` | Group A: the assign, done, reopen and list commands; a Redis index of IDs that expires and is rebuilt from the conversation |
-| TBD | `case-lookup` | Group B: the case and link commands over the read-only account; needs the case-data amendment, a provider approved for case data, and Team Dev's answers (§9) |
+| TBD | `case-lookup` | Group B: the case and link commands over Vy's own account; needs the case-data amendment, a provider approved for case data, and the account's grant (§9) |
 | TBD | `conversation-questions` | Group C: `@vy ask` with citations checked by code; needs the principle II clarification in the amendment |
 | TBD | `proactive-updates` | Group D: case-change notes, stale-task notes, scheduled briefs; after `case-lookup` |
 | TBD | `outlook-channel` | Phase 2: Outlook (see §8), after the Teams features |
@@ -793,8 +796,9 @@ the constitution's first amendment.
 
 | Question | Owner | What the answer decides |
 |---|---|---|
-| Can the case API check one user's access to a case? Which cases can the common account read? | Team Dev | Whether `case-lookup` keeps the common account (§1, §11) |
-| The case API's documentation, authentication and rate limits, and a test instance with synthetic cases | Team Dev | `case-lookup`; test data stays synthetic (constitution principle I) |
+| What is Vy's account granted: reading only? Which cases? | Team Backend | The least permission constitution principle I asks for (§1, §11) |
+| How does Vy's account authenticate, and who issues, rotates and revokes its credential? | Team Backend and security | How the credential reaches the secret store, and how fast it can be cut off |
+| The case API's documentation and rate limits, and a test instance with synthetic cases | Team Backend | `case-lookup`; test data stays synthetic (constitution principle I) |
 | Is case data approved for the production LLM provider? | Security and data owners | Whether briefs include a linked case's state; recorded in §4.1's table |
 | Do the security owners accept the case-data amendment (§1)? | Security owners | Groups B and C |
 | Are the team RSC permissions and installing Vy in teams allowed? Can Vy's availability be limited to SOC personnel? | M365 admin | `channel-support`, and the controls on case lookup |
@@ -915,7 +919,7 @@ Step 4 rolls Vy out to a few teams. Before it starts, spec 006 sets:
 | Summary language (match the chat, or fixed) | To settle in spec 004 |
 | Default scope of `@vy summarize` | To settle in spec 005 |
 | Phase 1b order and scope | Groups A to E (§1); the pilot's results (§9) can reorder them |
-| The common case-API account lets anyone who can reach Vy read any case | Interim: the app is available only to SOC personnel, case data is shown only in conversations with internal members only, and every lookup is recorded; Team Dev to say whether the API can check one user's access (§1, §9) |
+| The API checks Vy's account, not the person asking, so anyone who can reach Vy can read every case the account can | The account is granted reading only, and only the cases the SOC handles (§9); the app is available only to SOC personnel; case data is shown only in conversations with internal members only; every lookup is recorded (§1) |
 | Case data posted in a conversation reaches every member | Internal members only, checked on every request; the case-data amendment (§1) |
 | Attacker-written alert fields or pasted logs steer a brief or an answer | Delimited data, plain-text output with links defanged, no actions chosen by the model, injection cases built from alerts in the evaluation set (§1, §10) |
 | The task index is lost or expires during a long incident | Rebuilt from the conversation's history with the same numbers (§1) |
