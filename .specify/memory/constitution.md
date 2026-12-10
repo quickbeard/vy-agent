@@ -15,8 +15,8 @@ Vy reads people's conversations, so access and disclosure are the first design c
   delivered privately, every member for one posted to the chat. Vy MUST say so when that
   shortens the window, and MUST decline when a recipient's visible history cannot be read. A
   summary clamped to the requester alone MUST be delivered only where the requester alone can
-  read it and MUST NOT be posted to the chat; if it cannot be delivered privately, Vy MUST tell
-  the requester so, without content, and send nothing.
+  read it and MUST NOT be posted to the chat. If it cannot be delivered privately, Vy MUST say
+  so in a notice that carries no content, and MUST NOT send the summary.
 - Permissions MUST be the least that a feature needs: resource-specific consent (RSC) scoped
   to the chats Vy is installed in, never a tenant-wide permission where RSC exists.
 - Every inbound activity MUST be authenticated by Vy itself, by the strongest means its
