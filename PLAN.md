@@ -210,16 +210,18 @@ Rules:
    other presets are documented as stub-tested.
 
 **Later phase: Anthropic.** A second `LLMProvider` on the official `anthropic` SDK, not an
-OpenAI-compatible shim, so Claude-specific features (adaptive thinking, effort, prompt caching,
-refusal handling) stay available.
+OpenAI-compatible shim, so Claude-specific features (adaptive thinking, effort, refusal
+handling, and prompt caching where the provider's approval covers it, per constitution principle
+IV) stay available.
 
 **Approved providers:** the constitution (principle I) requires every provider that receives real
-chat content to be approved first and listed here. None is approved yet; the step 0 checklist
-names the production provider.
+chat content to be approved first and listed here, per model, with its retention terms. A change
+of production model or provider also records its prompt-injection evaluation here (principle
+II). None is approved yet; the step 0 checklist names the production provider.
 
-| Provider | Approved for | Approver | Date |
-|---|---|---|---|
-| (none yet) | | | |
+| Provider | Models | Approved for | Retention terms | Approver | Date | Injection evaluation |
+|---|---|---|---|---|---|---|
+| (none yet) | | | | | | |
 
 **Data policy:** sending chat content to a cloud provider is a decision per provider (§10). Ollama,
 or a LiteLLM proxy in front of self-hosted models, keeps it inside your own network.
@@ -484,10 +486,13 @@ should mostly add a channel adapter and a mail-history source.
 
 ### Step 0 checklist
 
-Settle these in one meeting before spec 001 starts:
+Settle these in one meeting before spec 001 starts. The constitution gives the **security
+owners** approvals of their own (content in transit, amendments to the content rules), so the
+first answer names them here.
 
 | Question | Owner | What the answer decides |
 |---|---|---|
+| Who are the security owners? | Product owner | Who approves what the constitution reserves to them; recorded in this section |
 | Is a filtered inbound endpoint allowed? | Infrastructure and security | Option A in production, or the full spike (§6) |
 | Is an Azure-hosted receiver with a queue (Option B) acceptable, and under what conditions (subscription, region, retention)? | Infrastructure and security | Whether Option B can be the default when inbound is forbidden; without A or B, Outlook has no delivery path |
 | Are dev tunnels allowed on developer machines? | Security | Local development setup (§6) |
@@ -505,11 +510,11 @@ Step 4 rolls Vy out to a few teams. Before it starts, spec 006 sets:
 - **Success criteria**, with targets agreed with the stakeholders: the share of requests that end in
   a summary (not an error or a timeout), the time to summary, a usefulness rating, and the LLM cost
   per summary. The pilot's results are the input for the Phase 1b decisions.
-- **Feedback path:** a rating on each summary (for example Teams' feedback buttons on bot messages)
-  and a way to report a wrong or misleading summary. The product owner reads the reports weekly.
-  Teams doesn't store feedback, so Vy emits each rating as a telemetry event (metadata only), with
-  no new database. Ratings and counts are metadata, so this fits constitution principle IV; a report carries no
-  chat content unless the user adds it. Feedback clicks are invoke activities, which matters in
+- **Feedback path:** a rating on each summary (for example Teams' feedback buttons on bot messages).
+  Teams doesn't store feedback, so Vy emits each rating as a telemetry event, with no new
+  database. Vy records the rating only and discards any free text, as constitution principle VI
+  requires. A wrong or misleading summary is reported by the user to the product owner directly,
+  outside Vy; the product owner reviews ratings and reports weekly. Feedback clicks are invoke activities, which matters in
   relay mode (§5). Spec 004 checks that the feedback buttons and Teams' native AI-generated label
   still show on a message edited from "Working on it…" into the summary; if they do, the native
   label can replace the text label.

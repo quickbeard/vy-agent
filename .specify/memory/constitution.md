@@ -2,13 +2,13 @@
 
 ## Core Principles
 
-### I. Security and Privacy First (NON-NEGOTIABLE)
+### I. Security and Privacy First
 
 Vy reads people's conversations, so access and disclosure are the first design constraint.
 
 - Content read from a conversation MUST be disclosed only to that conversation's current
-  members and to the approved LLM provider. A feature that would send it anywhere else MUST
-  amend this constitution first.
+  members and to an LLM provider permitted by the rule below. A feature that would disclose it
+  to anyone else MUST amend this constitution first.
 - A summary is visible to every current member, so it MUST NOT reveal content that any of
   them cannot see. In Teams chats, this means the summary window MUST start no earlier than
   the latest `visibleHistoryStartDateTime` among the chat's members; Vy MUST say so when
@@ -25,13 +25,18 @@ Vy reads people's conversations, so access and disclosure are the first design c
   replies to. A credential MUST be sent only to the host it was issued for.
 - Real chat content MUST be sent only to an LLM provider approved for it under the data
   policy. A provider MUST be approved before it is enabled, and approved providers MUST be
-  listed in `PLAN.md` with their approver and date.
+  listed in `PLAN.md` with their approver, date, models and retention terms.
 - Dev and staging bots MUST be installed only in designated test chats with synthetic
   content; the production bot only where the M365 admin has made it available.
 - Real chat or email content MUST NOT be copied into the repository, tests, fixtures, the
   evaluation set, issues or pull requests. Test data is synthetic.
 - Secrets MUST come from the secret store or the environment, and MUST NOT be committed,
   logged or returned. Shared-state stores MUST require authentication and TLS.
+- Local development is the one place these rules relax, and only for a process that serves
+  the loopback interface alone and handles synthetic content. There it MAY accept
+  unauthenticated activities, skip the tenant check, and use a local shared-state store
+  without TLS. Vy MUST refuse to start in this mode when it detects that it is running in a
+  cluster, or when production bot credentials are configured.
 
 Rationale: a summary in a shared chat is a disclosure to every member. A wrong permission,
 a leaked key or a summary that reaches past someone's visible history cannot be taken back.
@@ -45,8 +50,10 @@ people and systems Vy does not control, and some will be written to manipulate i
 - Model output MUST be rendered as plain text with links defanged and MUST be labelled as
   AI-generated. Vy MUST NOT turn model output into @mentions, live links, cards or other
   active content.
-- The summary evaluation set MUST include prompt-injection cases. A change to the prompt or
-  the model MUST pass them, and the result MUST be recorded in its pull request by its author.
+- The summary evaluation set MUST include prompt-injection cases. A change to the prompt, or
+  to the production model or provider, MUST pass them before it is deployed. Its author MUST
+  record the result: in the pull request for a code change, and beside the provider's entry in
+  `PLAN.md` for a configuration change.
 - A feature that gives the model tools, retrieval or a question-and-answer surface MUST
   confirm in its plan that these rules still hold, or amend this constitution first, before
   it is built.
@@ -75,7 +82,8 @@ touching the summarizer.
 - Shared state MUST be metadata only (IDs, counters, locks, in-flight records), and every
   record MUST expire.
 - LLM calls MUST be stateless: Vy MUST NOT ask a provider to store a conversation or to
-  continue one from server-side state.
+  continue one from server-side state. Caching of prompt content at a provider counts as
+  storage unless that provider's approval covers it.
 - The only exception is content in transit through delivery infrastructure, such as a relay
   queue. It MUST be justified in its spec, approved by the security owners, restricted to
   the identities that need it, and kept for no more than 10 minutes.
@@ -83,9 +91,9 @@ touching the summarizer.
   unavailable and the instance handling the request is lost, the placeholder MUST already
   tell the user when to ask again.
 
-Rationale: content that is never stored cannot leak from a store, on Vy's side or the
-provider's. Metadata is enough to share guard rails across instances and to recover a
-request a lost instance was handling.
+Rationale: content that Vy never stores cannot leak from Vy's stores; what a provider retains
+is governed by its approval under Principle I. Metadata is enough to share guard rails across
+instances and to recover a request a lost instance was handling.
 
 ### V. Automated Quality Gates
 
@@ -117,8 +125,9 @@ here: insecure calls, stalled event loops, leaked secrets and vulnerable depende
   output, secrets, or names, email addresses and other personal details. People and chats
   appear only as opaque IDs. Free text a user writes as feedback MUST NOT be written to
   telemetry.
-- A canary test MUST push a marker string through the pipeline as message content and assert
-  that it appears in no captured log, trace or metric.
+- A canary test MUST push a marker string through the pipeline as message content, on a
+  request that succeeds and on one that fails, and assert that it appears in no captured log,
+  trace, metric or error report.
 - Telemetry retention and access MUST be stated in the deployment spec.
 
 Rationale: operators need to see what Vy does and what it costs, and a log is the easiest
@@ -132,10 +141,10 @@ place for content to leak.
   code: the delivery mode and the LLM provider are settings. Every setting MUST be
   documented in `.env.example`, with the safe local choice as its default, and SHOULD be read
   through one `Settings` class from `VY_*` environment variables.
-- A setting MUST NOT switch off a control that Principle I or II requires. The one exception is
-  unauthenticated local testing: Vy MUST refuse it unless it is bound to the loopback
-  interface, and it MUST NOT be possible in a deployed environment.
-- Vy MUST have a switch that makes it decline every request without a deploy.
+- A setting MUST NOT switch off a control that Principle I or II requires, except as Principle
+  I allows for local development.
+- Vy MUST have a switch that makes it decline every request, usable within minutes and without
+  building a new image.
 - Microsoft's recommended path SHOULD be the default. A preview or unsupported path MUST be
   used only where a decision recorded in `PLAN.md` requires it, and notable decisions MUST be
   recorded there.
@@ -174,7 +183,7 @@ Tracking.
 - Features follow the Spec Kit flow in three kinds of pull request: the spec (specify,
   clarify), the design (plan, checklist, tasks, analyze) and one per implementation phase,
   ending with converge. A spike produces a one-page research note instead.
-- Each plan's Constitution Check MUST list all seven principles, each marked "complies",
+- Each plan's Constitution Check MUST list every principle, each marked "complies",
   "not applicable" (with the reason) or "deviation" (with a Complexity Tracking entry).
 - Commit messages SHOULD use the `type: summary` form already in the history.
 - `PLAN.md` holds the plan and its decisions, and `specs/` the per-feature decisions. The
@@ -189,13 +198,15 @@ The content rules admit no deviation: Principles I and II, and the no-content ru
 Principles IV and VI. A plan that conflicts with one of them MUST be changed, or this
 constitution amended first. Any other MUST may be departed from only when the plan's
 Complexity Tracking records the deviation, its reason and the simpler alternative that was
-rejected, and a reviewer approves it.
+rejected, and a reviewer other than the author approves it. A deviation recorded and approved
+this way complies with this constitution.
 
 An amendment is a pull request that edits this file, bumps the version by semantic
 versioning (MAJOR for removing or redefining a principle, MINOR for adding one or materially
 expanding guidance, PATCH for wording), and updates the Last Amended date. An amendment to
 Principle I or II, or to the no-content rules of Principles IV and VI, MUST be approved by the
-security owners. Open specs and plans MUST be re-checked against the amended text.
+security owners. Open specs and plans MUST be re-checked against the amended text. The
+security owners are named in `PLAN.md` §9.
 
 Reviewers MUST check pull requests for compliance with the principles above, and added
 complexity MUST be justified in the plan. Spec Kit artifacts live under `specs/` and are

@@ -152,7 +152,7 @@ Merge it. **Recreate the branch** before pull request 2.
 
 Run the four steps on the same branch, reviewing each output as you go, then open one pull request for all of them.
 
-**3. Plan.** Reads the spec and the constitution and writes `plan.md`, `research.md`, `data-model.md`, `contracts/`, and `quickstart.md`. Check that the plan's Constitution Check names the principles it touches. Give the technical choices from [PLAN.md](PLAN.md) as the argument:
+**3. Plan.** Reads the spec and the constitution and writes `plan.md`, `research.md`, `data-model.md`, `contracts/`, and `quickstart.md`. Check that the plan's Constitution Check has a line for every principle. Give the technical choices from [PLAN.md](PLAN.md) as the argument:
 
 ```text
 /speckit-plan Python 3.12 with uv; FastAPI with microsoft-agents-hosting-fastapi; delivery through
