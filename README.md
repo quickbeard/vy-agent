@@ -62,17 +62,14 @@ Features are built with [Spec Kit](https://github.com/github/spec-kit). Each ste
 
 ### One-time setup
 
-Run this once, on a fresh branch from the latest `main`, and review the diff in a pull request:
+Spec Kit is already set up in this repository (Specify CLI 1.5.0, Claude Code integration, git extension). It was initialized with:
 
 ```bash
 uv tool install specify-cli
-git switch main && git pull
-git switch -c chore/spec-kit-setup
-specify init --here --force --integration claude
-specify extension add git
+specify init --here --force --non-interactive --integration claude --extension git
 ```
 
-`specify init` adds `.specify/` (templates, scripts, the constitution) and the Claude Code skills under `.claude/skills/speckit-*/`. The git extension creates the numbered feature branch when a spec is created. Commit as `chore: set up Spec Kit`, then open a PR and merge it.
+`specify init` adds `.specify/` (templates, scripts, the constitution) and the Claude Code skills under `.claude/skills/speckit-*/`. The git extension creates the numbered feature branch when a spec is created; its automatic commits are all off, so commits stay manual. A new clone needs nothing more than the skills that are committed; install `specify-cli` only to upgrade Spec Kit (see its upgrade guide), on a branch of its own.
 
 Next, write the constitution on a fresh branch (`git switch -c docs/constitution`). Start from the principles proposed in [PLAN.md §7](PLAN.md#7-development-process-spec-kit):
 
