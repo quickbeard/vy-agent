@@ -301,16 +301,20 @@ the copied code.
   (below).
 - **Inbound traffic is forbidden:** the full spike below runs.
 
-**Local development** is settled in step 0 as well:
+**Local development** is settled in step 0 as well. Only the Playground setup may skip
+authentication, because it runs with no bot credentials at all (constitution principle I); every
+setup with a dev bot's credentials authenticates and checks the tenant.
 - **Dev tunnels allowed on developer machines:** each developer runs Vy locally behind a tunnel,
-  against their own dev bot registration.
+  against their own dev bot registration, with authentication and the tenant check on.
 - **Tunnels not allowed:** local work uses the Microsoft 365 Agents Playground, which talks to the
-  bot on the developer's machine (to verify in step 0 that it needs no tunnel). It can't reach
+  bot on the developer's machine (to verify in step 0 that it needs no tunnel), with no bot
+  credentials configured and without authentication. It can't reach
   Teams-only features such as RSC and Graph chat history, so tests in real Teams run on the staging
   walking skeleton (spec 002). If the spike adopts socket mode, it also serves local development.
 - **Relay mode, if Option B is adopted:** each developer's own dev bot points at a per-developer
-  queue or relay link, which gives real Teams traffic on a laptop with outbound connections only.
-  Where tunnels aren't allowed, this is closer to production than the Agents Playground.
+  queue or relay link, which gives real Teams traffic on a laptop with outbound connections only,
+  with authentication and the tenant check on. Where tunnels aren't allowed, this is closer to
+  production than the Agents Playground.
 
 **Goal:** prove or disprove that Vy, built on the Agents SDK, can receive Teams group-chat messages
 over socket mode in the target tenant. Also measure what running it would take.
@@ -489,6 +493,11 @@ should mostly add a channel adapter and a mail-history source.
 Settle these in one meeting before spec 001 starts. The constitution gives the **security
 owners** approvals of their own (content in transit, amendments to the content rules), so the
 first answer names them here.
+
+**Security owners:** not yet named. Until they are, the content rules of the constitution
+(principles I and II, and the no-content rules of IV and VI) are not amended. Once named, they
+review those rules and their review is recorded here with its date; any change they ask for is
+the constitution's first amendment.
 
 | Question | Owner | What the answer decides |
 |---|---|---|

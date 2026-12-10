@@ -32,11 +32,12 @@ Vy reads people's conversations, so access and disclosure are the first design c
   evaluation set, issues or pull requests. Test data is synthetic.
 - Secrets MUST come from the secret store or the environment, and MUST NOT be committed,
   logged or returned. Shared-state stores MUST require authentication and TLS.
-- Local development is the one place these rules relax, and only for a process that serves
-  the loopback interface alone and handles synthetic content. There it MAY accept
-  unauthenticated activities, skip the tenant check, and use a local shared-state store
-  without TLS. Vy MUST refuse to start in this mode when it detects that it is running in a
-  cluster, or when production bot credentials are configured.
+- Local development is the one place these rules relax, and only for a process that listens
+  on the loopback interface alone and handles synthetic content. There it MAY use a local
+  shared-state store without TLS. It MAY also accept unauthenticated activities and skip the
+  tenant check, but only when no bot credentials are configured, so a process reachable
+  through a tunnel always authenticates. Vy MUST refuse to start in this mode when it detects
+  that it is running in a cluster.
 
 Rationale: a summary in a shared chat is a disclosure to every member. A wrong permission,
 a leaked key or a summary that reaches past someone's visible history cannot be taken back.
