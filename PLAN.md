@@ -51,19 +51,28 @@ through its API.
   make Teams deliver every user message in the conversation to Vy, not only the ones that
   @mention it, and in a team the messages of every channel. There is no narrower permission: the
   tenant-wide alternatives break principle I. So the handler's first step drops anything that
-  isn't a `@vy` command, before parsing, deduplication or any log line (§10).
+  isn't a command, before parsing, deduplication or any log line (§10). In group chats and
+  channels, a command is a message whose mention entities include Vy's own ID; typed or pasted
+  text that merely reads "@vy" is not one. In the one-on-one chat every message is addressed to
+  Vy, so every message there is parsed as a command.
 - **Private by default.** A reply that carries conversation content or case data goes to the
   requester only, as a summary does (§3). Adding `for everyone` posts it to the conversation
   instead; in a group chat it then starts no earlier than the latest visible history among the
   members (constitution principle I), and says so when that shortens it.
 - **Commands, not model-chosen actions.** Code parses each `@vy` command and makes every API call;
   the model never picks one. An unknown or mistyped command gets a private reply naming the
-  nearest command and its usage: Vy never guesses and runs something.
+  nearest command and its usage: Vy never guesses and runs something. The grammar is a security
+  boundary, so options that change who sees a reply or what it covers (`for everyone`, a time
+  window) come right after the command word, before any free text. The rest of an `ask` or an
+  `assign` is free text, often pasted, and is never searched for options.
 - **Times come from the messages, not the model.** Messages reach the model numbered (`[1]`,
   `[2]`, …), since models copy long message IDs unreliably. Where a reply dates an event or cites
   a message, the model returns the label; code maps it to the message's ID, checks it against the
   messages Vy fetched, drops any it doesn't know, and takes the time from the message itself. A
-  link built the same way needs the principle II clarification (the amendment, below).
+  link built the same way needs the principle II clarification (the amendment, below). Pasted
+  text can carry its own `[3]`; because a label maps only to a message Vy fetched, a forged label
+  can at worst cite another message the requester can already see. The mapping must stay that
+  strict.
 - **Everything Vy reads is untrusted.** Messages and case fields (alert payloads, command lines,
   file names, URLs, hostnames) are written by attackers as often as by colleagues. They reach the
   model as delimited data, and every reply renders them as plain text with links defanged, whether
@@ -106,18 +115,27 @@ approval), so those conversations start now, alongside group A.
   above), so the delivery path, the deduplication writes and, in socket mode, the socket limits
   are sized for that.
 - **Private and shared channels** take `supportsChannelFeatures: tier1` in the manifest, and Vy is
-  added to each such channel on its own. Their members aren't the team's, so Vy checks the
-  requester against the channel's own members (`ChannelMember.Read.Group`); the direct check,
-  `doesUserHaveAccess`, is a beta API, which Microsoft doesn't support in production. A shared
-  channel can hold members of other tenants, so Vy declines in a shared channel with any external
-  member.
+  added to each such channel on its own.
+  - **The requester needs no check:** a message that reaches Vy from such a channel was posted
+    there, so its sender is a member.
+  - **The member list is still needed:** for the internal-members check before case data or a
+    `for everyone` post, and to spot an external member of a shared channel, where Vy declines.
+    Microsoft documents `ChannelMember.Read.Group` for listing a channel's members in every kind
+    of channel, but one developer reported the RSC read refused in a private channel, so the
+    spike tests it.
+  - **So `channel-support` covers standard channels,** and private and shared channels only where
+    the spike shows that RSC reads of both messages and members work. Where they don't, Vy
+    answers privately there and declines `for everyone` and case data.
+  - The direct check, `doesUserHaveAccess`, needs the tenant-wide `ChannelMember.Read.All`, which
+    principle I rules out.
 - **Targeted messages work in channels** as in group chats, so private delivery is the same, with
   the same one-on-one fallback.
 - **Windows:** a request covers the thread it was made in, or the channel's posts over a window;
   the spec decides the default. Listing a channel's messages has no date filter (only `$top` and
   `$expand`), sorts threads by their last change, and returns replies in pages, so a window means
   paging back until past its start.
-- **To verify in the spike:** that a member of a private or shared channel sees its whole history,
+- **To verify in the spike:** whether RSC reads of messages and of members work in private and in
+  shared channels; that a member of a private or shared channel sees its whole history,
   as a member of a standard channel does (where not, the clamp applies as in chats); whether a
   channel delta query with a date filter works with RSC; whether app-only channel reads need the
   protected-API access request (§9); and whether a thread reaches Vy as a conversation of its own,
@@ -161,10 +179,16 @@ file hashes and email addresses) in the window, found by code, with no model and
   ID, the assignee's and assigner's opaque IDs, its status and its times. That is metadata under
   principle IV, so no amendment is needed. Each entry expires a configurable time after its last
   change (30 days by default).
-- **Vy's confirmation records the number.** Vy answers each assign command with a reply in the
-  conversation, "Task 3: Minh": the number and the owner's name only, which repeats nothing the
-  command didn't already show. It posts the confirmation before writing the index entry, so if the
-  post fails, the assignment fails visibly. Numbers are never reused.
+- **Vy's confirmation records the number.** Vy answers each assign command with a quoted reply to
+  it in the conversation, "Task 3: Minh": the number and the owner's name only, which repeats
+  nothing the command didn't already show. Being a quoted reply, the confirmation carries the
+  assigning message's ID (`add_quoted_reply` in `microsoft-agents-hosting-msteams` 1.10.0); the
+  spec verifies that Graph returns that ID on Vy's own messages. It posts the confirmation before
+  writing the index entry, so if the post fails, the assignment fails visibly.
+- **Numbers are never reused.** With several pods, two assign commands at the same moment could
+  both take "3", so each number comes from an atomic counter per conversation in Redis, taken
+  before posting and expiring with the index. A post that fails leaves a gap. After a rebuild, the
+  counter restarts at the highest confirmed number plus one.
 - **Rebuilding:** if the index is lost or expires, Vy reads its own confirmations, identified by
   its app ID, which a user can't forge, and the `done` and `reopen` commands; it doesn't recount. A
   deleted assigning message leaves a gap ("Task 3: message deleted"). What Graph returns for a
@@ -180,7 +204,9 @@ file hashes and email addresses) in the window, found by code, with no model and
   conversations' tasks would disclose their content (principle I). A free-text form of the
   question belongs to group C.
 
-**Case lookup and linking** (group B): `@vy case 4821`, `@vy link case 4821`, `@vy link off`.
+**Case lookup and linking** (group B): `@vy case 4821`, `@vy link case 4821`,
+`@vy link case 4821 off`. The off form names the case, so it stays unambiguous however many cases
+a conversation may link, which the spec decides.
 - Code parses the command, calls the case API with Vy's own account, and renders a fixed set of
   fields: status, severity, owner, affected assets, and the triaged alerts (a count and the most
   severe few). No model is involved, and nothing is stored but the link.
@@ -237,11 +263,12 @@ that tries to steer the answer.
 - **Scheduled briefs:** posted to the conversation under the `for everyone` rule. Each is an
   unattended LLM run, so their number is capped, and none runs when the conversation has had no
   new messages since the last.
-- **Every watch ends.** A watch lasts at most 7 days, or until the case closes, then stops and says
-  so; `@vy watch` starts it again. What Vy keeps for it (the conversation reference, with its
-  `serviceUrl` re-validated before use (§3), the schedule and the case's last-seen version or
-  update time) is metadata that expires with the watch. One pod runs each tick, under a Redis
-  lock. `@vy stop` ends every watch in the conversation, and the off switch stops them all.
+- **Every schedule ends.** A case watch, a stale-task nudge and a scheduled brief each last at
+  most 7 days (a watch ends sooner if its case closes), then stop and say so; the same command
+  starts it again. What Vy keeps for one (the conversation reference, with its `serviceUrl`
+  re-validated before use (§3), the schedule and a case's last-seen version or update time) is
+  metadata that expires with it. One pod runs each tick, under a Redis
+  lock. `@vy stop` ends every schedule in the conversation, and the off switch stops them all.
 
 **The case-data amendment** (constitution 1.1.0, proposed once the security owners are named, §9).
 It touches no-deviation rules, so the security owners approve it before group B or C is specified:
@@ -253,7 +280,9 @@ It touches no-deviation rules, so the security owners approve it before group B 
   provider whose approval covers case data. A case posted to a conversation stays in its history
   after that check, and the rule says so.
 - Principle I: Vy's own posts MUST NOT be sent to an LLM provider. Today that is a preprocessing
-  step (§3); as a rule, a case Vy posted can't reach a provider through the next summary.
+  step (§3); as a rule, a case Vy posted can't reach a provider through the next summary. It also
+  keeps Vy's summaries and briefs out of later ones, so there is no summary of a summary; the
+  known limit is that `@vy ask` can't answer what Vy itself said.
 - Principle I's least permission: the API grants access per account, so Vy uses an account of its
   own, granted reading only and only the cases the SOC handles; that is the least the feature
   needs. The amendment says so and names the residual risk (§11).
@@ -803,7 +832,7 @@ backbone every feature follows.
 |---|---|---|
 | 001 | `socket-mode-spike` | Timeboxed spike from §6, only in full if inbound traffic is forbidden; a one-page research note and a delivery decision |
 | — | `relay-delivery` (conditional) | Only if step 0 forbids inbound traffic and Option B is adopted: the receiver in Azure, the queue or request/response relay, Vy's relay host, end-to-end token checks (flagged for security review), and a justification of the queue's short retention under constitution principle IV. Written as soon as the spike decides, and done before spec 002's walking skeleton, which must run through it; numbered when written |
-| 002 | `bot-foundation` | FastAPI app with the Agents SDK, config, delivery abstraction (`http`/`relay`/`socket`), command routing that later Teams features plug into, Redis for deduplication on activity `id`, graceful shutdown on `SIGTERM`, health endpoint, logging, a `Settings` class with `.env.example`, a tenant check, the decline-everything switch, local unauthenticated testing only on loopback, an automated import check for the core's boundary, Teams app manifest with the `personal` scope (pre-installed for the pilot group through the Teams admin's app setup policy, for the one-on-one fallback) and the RSC permissions `ChatMessage.Read.Chat` and `ChatMember.Read.Chat` (plus whatever meeting-chat detection needs, decided here), dev bot registration; a handler whose first step drops every message that isn't a `@vy` command, before parsing, deduplication or logging, because the RSC permissions deliver every message (§1); ends with a **walking skeleton** in staging: an echo bot through the real delivery path that also lists the test chat's messages and members through Graph (app-only token with RSC), logging counts only, and records which messages Teams really delivers |
+| 002 | `bot-foundation` | FastAPI app with the Agents SDK, config, delivery abstraction (`http`/`relay`/`socket`), command routing that later Teams features plug into, Redis for deduplication on activity `id`, graceful shutdown on `SIGTERM`, health endpoint, logging, a `Settings` class with `.env.example`, a tenant check, the decline-everything switch, local unauthenticated testing only on loopback, an automated import check for the core's boundary, Teams app manifest with the `personal` scope (pre-installed for the pilot group through the Teams admin's app setup policy, for the one-on-one fallback) and the RSC permissions `ChatMessage.Read.Chat` and `ChatMember.Read.Chat` (plus whatever meeting-chat detection needs, decided here), dev bot registration; a handler whose first step drops every message that doesn't mention Vy (by its mention entity, not its text; in the one-on-one chat every message is a command), before parsing, deduplication or logging, because the RSC permissions deliver every message (§1); ends with a **walking skeleton** in staging: an echo bot through the real delivery path that also lists the test chat's messages and members through Graph (app-only token with RSC), logging counts only, and records which messages Teams really delivers |
 | 003 | `llm-providers` | `LLMProvider` interface; one OpenAI-compatible client (`openai` SDK) with presets for OpenAI, LiteLLM, OpenRouter and Ollama; Chat Completions or Responses API per profile (stateless); per-model limits; a provider check that reports but never gates; stub tests for every preset over both APIs, end-to-end tests for the production provider (§4.1) |
 | 004 | `chat-summary` | @mention handler, "Working on it…" message replaced by the result, hard timeout, in-flight records in Redis swept by any pod, private delivery (targeted message, one-on-one fallback), Graph history fetch clamped to the requester's own visible history (saying so when the window is shortened, and telling a member added without history how to get it), meeting-chat detection, preprocessing, prompt-injection handling (§10), summarization through `LLMProvider` with chunking; an **evaluation set** of synthetic transcripts with expected key points, decisions and action-item owners, including injection cases; the content canary test (constitution principle VI), which also pushes the marker through a message that isn't a command |
 | 005 | `summary-commands` | Time windows (`last 3 days`), last N messages (within the same visibility clamp), `help`, default scope, guard rails shared through Redis (caps, rate limit, one summary per requester at a time) |
@@ -815,10 +844,10 @@ backbone every feature follows.
 | TBD | `indicator-list` | Group A, first: candidate indicators found by code in live and defanged forms, deduplicated, checked against real top-level domains, defanged, each linked to its first message |
 | TBD | `incident-brief` | Group A: the `brief` and `report` formats on the summary pipeline, times taken from the messages, the report delivered to the one-on-one chat, the `for everyone` rule, incident transcripts with injection cases in the evaluation set |
 | TBD | `task-tracking` | Group A: the assign, done, reopen and list commands; Vy's confirmations record the numbers, a Redis index of IDs that expires and is rebuilt from them |
-| TBD | `channel-support` | Group A, after the features above work in group chats: Vy in team channels as an adapter (principle III); the team RSC permissions, channel and reply reads, private and shared channels, membership and visibility checks; then the same features in channels |
+| TBD | `channel-support` | Group A, after the features above work in group chats: Vy in team channels as an adapter (principle III); the team RSC permissions, channel and reply reads, membership and visibility checks; standard channels, and private and shared channels only where the spike shows RSC reads of messages and members work; then the same features in channels |
 | TBD | `case-lookup` | Group B: the case and link commands over Vy's own account; needs the case-data amendment, a provider approved for case data, and the account's grant (§9) |
 | TBD | `conversation-questions` | Group C: `@vy ask` with citations checked by code; needs the principle II clarification in the amendment |
-| TBD | `proactive-updates` | Group D: case-change notes, stale-task notes, scheduled briefs, each watch ending within 7 days; after `case-lookup` |
+| TBD | `proactive-updates` | Group D: case-change notes, stale-task notes, scheduled briefs, each schedule ending within 7 days; after `case-lookup` |
 | TBD | `outlook-channel` | Phase 2: Outlook (see §8), after the Teams features |
 
 Spec-Kit numbers specs in the order they are created, so the specs after 006 get their numbers
