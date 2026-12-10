@@ -56,10 +56,11 @@ through its API.
   text that merely reads "@vy" is not one. In the one-on-one chat every message is addressed to
   Vy, so every message there is parsed as a command. Most commands need a conversation that chat
   doesn't supply, so there Vy accepts only `help`, `share` and `cancel` for a pending preview, and
-  the opt-out from missing-history notes; any other command gets a reply saying where to use it.
-  Whether `case` works there is decided with the case-data amendment: allowing it would remove the
-  visibility a group chat gives each lookup, and the case-tied fallback (case lookup, below) has
-  no meaning in a chat that can't be linked.
+  `notes off` and `notes on` for missing-history notes; any other command gets a reply saying
+  where to use it. Whether `case` works there is decided with the case-data amendment (§9); until
+  then it is refused there, because allowing it would remove the visibility a group chat gives
+  each lookup, and the case-tied fallback (case lookup, below) has no meaning in a chat that can't
+  be linked.
 - **Private by default.** A reply that carries conversation content or case data goes to the
   requester only, as a summary does (§3). Adding `for everyone` posts it to the conversation
   instead; in a group chat it then starts no earlier than the latest visible history among the
@@ -67,7 +68,9 @@ through its API.
 - **Commands, not model-chosen actions.** Code parses each `@vy` command and makes every API call;
   the model never picks one. An unknown or mistyped command gets a private reply naming the
   nearest command and its usage: Vy never guesses and runs something. The grammar is a security
-  boundary, so it has one shape: Vy's mention first, then the command word, then the command's
+  boundary, so it has one shape: Vy's mention first (the one-on-one chat needs none; whether a
+  quoted message may come before it, and which message then holds a task's text, is decided in the
+  spec), then the command word, then the command's
   fixed arguments (a case number, a task number, a person's mention), then its options
   (`for everyone`, a time window), then free text if the command takes any. A command that takes
   no free text rejects anything left over, with the usage reply. `ask` and `assign` take free
@@ -93,11 +96,12 @@ through its API.
   mention in a person's own command; it never suggests or picks one. If the on-call roster gets an
   API, a read-only `@vy oncall` could come later, under the rules of case lookup.
 
-**Commands:** `summarize`, `brief`, `report`, `indicators`, `assign`, `done`, `reopen`, `tasks`,
-`case`, `link`, `ask`, `watch`, `nudge` and `stop`, with `catch up`, `share` and `cancel` for late
-joiners, plus `for everyone` and time windows. People type them in the middle of an incident, so
-the manifest's command menu lists the few that matter most in each scope, `@vy help` lists the
-rest, and a new verb is added only when an existing command can't take an option instead.
+**Commands:** `help`, `summarize`, `brief`, `report`, `indicators`, `assign`, `done`, `reopen`,
+`tasks`, `case`, `link`, `ask`, `watch`, `nudge` and `stop`, with `catch up`, `share`, `cancel` and
+`notes off`/`notes on` for late joiners, plus `for everyone` and time windows. People type them in
+the middle of an incident, so the manifest's command menu lists the few that matter most in each
+scope, `@vy help` lists the rest, and a new verb is added only when an existing command can't take
+an option instead.
 
 | Group | Features | Constitution | Also needs |
 |---|---|---|---|
@@ -111,7 +115,8 @@ rest, and a new verb is added only when an existing command can't take an option
 Phase 1a already serves. Channels bring a second set of permissions, a Graph API with no time
 filter, threads and three kinds of channel, so they come as an adapter behind the conversation
 interface (principle III) rather than ahead of every feature:
-1. A half-day channel spike, answering the open items under **Channels** below.
+1. A channel spike, answering the open items under **Channels** below: half a day for standard
+   channels, then private and shared channels only if §9 says incidents use them.
 2. The indicator list: no model, no amendment, and useful from the first day.
 3. The incident brief and the post-incident draft, then task tracking, in group chats.
 4. Channel support, then the same features in channels.
@@ -152,14 +157,18 @@ approval), so those conversations start now, alongside group A.
   the spec decides the default. Listing a channel's messages has no date filter (only `$top` and
   `$expand`), sorts threads by their last change, and returns replies in pages, so a window means
   paging back until past its start.
-- **To verify in the spike:** whether RSC reads of messages and of members work in private and in
-  shared channels; that a member of a private or shared channel sees its whole history,
-  as a member of a standard channel does (where not, the clamp applies as in chats); whether a
-  channel delta query with a date filter works with RSC; whether app-only channel reads need the
-  protected-API access request (§9); whether a thread reaches Vy as a conversation of its own,
-  which decides whether tasks belong to the channel or to the thread; whether the roster call
-  returns a private or shared channel's own members, with `tenantId` and `userRole`; and whether
-  a quoted reply works inside a channel thread, and what Graph returns for it.
+- **To verify in the spike,** in two parts:
+  - **Part 1, half a day, standard channels:** whether a channel delta query with a date filter
+    works with RSC; whether app-only channel reads need the protected-API access request (§9);
+    whether a thread reaches Vy as a conversation of its own, which decides whether tasks belong
+    to the channel or to the thread; and whether a quoted reply works inside a channel thread, and
+    what Graph returns for it.
+  - **Part 2, only for the kinds of channel §9 says incidents use:** whether RSC reads of messages
+    and of members work in private and in shared channels; whether the roster call returns such a
+    channel's own members, with `tenantId` and `userRole`; and that their members see the whole
+    history, as a member of a standard channel does (where not, the clamp applies as in chats). A
+    shared channel with an external member needs a second tenant with B2B direct connect enabled
+    on both sides, so it is timeboxed on its own.
 
 **Incident brief** (`@vy brief`, group A): a summary in a fixed format: impact, current status,
 timeline, decisions, open tasks and the next update time. The same output serves late joiners and
@@ -215,15 +224,21 @@ file hashes and email addresses) in the window, found by code, with no model and
   same moment could both take "3", so each number comes from an atomic counter per conversation
   in Redis, whose expiry is renewed on every write to that conversation's index, so it outlives
   every entry. Before posting, Vy reserves the entry's key (`SET NX`); if the key exists, as it
-  can after a Redis failover, it takes the next number. A post that fails leaves a gap.
-- **A missing counter means "rebuild first", not "start at 1".** Vy can't tell a new conversation
-  from lost state, so when the counter is missing it reads back its own confirmations over the
-  index lifetime (30 days by default), under a per-conversation lock, and sets the counter to the
-  highest number found. With no confirmation in that time, numbering starts at 1: every earlier
-  task has expired by then.
-- **Rebuilding:** if the index is lost or expires, Vy reads its own confirmations, identified by
-  its app ID, which a user can't forge, and the `done` and `reopen` commands; it doesn't recount. A
-  deleted assigning message leaves a gap ("Task 3: message deleted"). What Graph returns for a
+  can after a Redis failover, it takes the next number. A post that fails leaves a gap, and its
+  reservation is deleted, with a short expiry of its own in case the pod dies first, so it never
+  shows in `@vy tasks`.
+- **Vy answers every change.** `done` and `reopen` get a short reply in the conversation, as
+  `assign` does: the number, the owner's name and the same reference to the assigning message
+  ("Task 7 reopened: Minh"), and nothing else. So every live task has a post by Vy within the
+  index lifetime.
+- **Rebuilding:** a missing counter means "rebuild first", not "start at 1", because Vy can't tell
+  a new conversation from lost state. Under a per-conversation lock, Vy reads back its own posts,
+  identified by its app ID, which a user can't forge, over the index lifetime (30 days by
+  default). It rebuilds each task from the latest of them and sets the counter to the highest
+  number found. People's commands are not replayed: a command Vy never answered was never applied.
+  With no post in that time, numbering starts at 1. An entry that expires in the normal way is not
+  rebuilt.
+- A deleted assigning message leaves a gap ("Task 3: message deleted"). What Graph returns for a
   deleted message, in a chat and in a channel, is checked in the spec.
 - **Listing** shows each task's number, owner, status and age, and its text read from the
   assigning message at that moment. Since that text can change after the assignment, an edited
@@ -357,7 +372,8 @@ person who added them chose that, so Vy never overrides it on the newcomer's own
   chat.
 - **Limits:** one note per add action, listing everyone added in it; none when the newcomers got
   full history, when Vy itself is added, or in meeting chats. A person can turn the notes off for
-  themselves; the opt-out lapses after 90 days and is renewed each time it suppresses a note,
+  themselves (`notes off` in their one-on-one chat with Vy, `notes on` to undo it); the opt-out
+  lapses after 90 days and is renewed each time it suppresses a note,
   because every shared-state record must expire (constitution principle IV). Telemetry records
   counts with opaque IDs only (constitution principle VI).
 
@@ -872,7 +888,7 @@ backbone every feature follows.
 | TBD | `anthropic-provider` | Later phase: Anthropic on its native client (§4.1) |
 | TBD | `missing-history-nudge` | Phase 1b candidate (§1): a private note to whoever added a member without history; no chat content |
 | TBD | `shared-catch-up` | Phase 1b candidate (§1): a member shares a previewed summary with a newcomer; needs the security owners' approval and a constitution amendment first |
-| — | Channel spike | Phase 1b (§1): half a day, a research note answering the open channel items; done now, not a full spec |
+| — | Channel spike | Phase 1b (§1): a research note answering the open channel items, not a full spec. Part 1, half a day, standard channels, done now; part 2 for private and shared channels only if §9 says incidents use them, with a shared channel's external member timeboxed on its own |
 | TBD | `indicator-list` | Group A, first: candidate indicators found by code in live and defanged forms, deduplicated, checked against real top-level domains, defanged, each linked to its first message |
 | TBD | `incident-brief` | Group A: the `brief` and `report` formats on the summary pipeline, times taken from the messages, the report delivered to the one-on-one chat, the `for everyone` rule, incident transcripts with injection cases in the evaluation set |
 | TBD | `task-tracking` | Group A: the assign, done, reopen and list commands; Vy's confirmations record the numbers, a Redis index of IDs that expires and is rebuilt from them |
@@ -955,6 +971,8 @@ the constitution's first amendment.
 | How does Vy's account authenticate, and who issues, rotates and revokes its credential? | Team Backend and security | How the credential reaches the secret store, and how fast it can be cut off |
 | The case API's documentation and rate limits, and a test instance with synthetic cases | Team Backend | `case-lookup`; test data stays synthetic (constitution principle I) |
 | Do the security owners accept the case-data amendment (§1)? | Security owners | Groups B and C |
+| May `@vy case` be used in the one-on-one chat, where no colleague sees the lookup? | Security owners | Decided with the case-data amendment (§1); until then it is refused there |
+| Which kinds of channel do incidents run in: standard, private, shared? Do shared channels ever have members from another organization? | Stakeholders | Whether the channel spike tests private and shared channels at all; kinds not in use get a "not supported here" reply (§1) |
 | Are the team RSC permissions and installing Vy in teams allowed? Can Vy's availability be limited to SOC personnel? | M365 admin | `channel-support`, and the controls on case lookup |
 | Does that limit use, not only installation? Tested in a test chat: a member who isn't allowed the app sends `@vy` | M365 admin and engineering | If Vy answers, case access is tied to the case (§1) |
 
@@ -1083,7 +1101,7 @@ Step 4 rolls Vy out to a few teams. Before it starts, spec 006 sets:
 | Vy receives every message in every conversation it is in, and in a team every channel's | Non-commands dropped before parsing, deduplication or logging, tested in spec 002 and by the canary test; delivery path sized for the volume (§1) |
 | Attacker-written alert fields or pasted logs steer a brief or an answer | Delimited data, plain-text output with links defanged, no actions chosen by the model, injection cases built from alerts in the evaluation set (§1, §10) |
 | The task index is lost or expires during a long incident | Rebuilt from Vy's own confirmations, which record each number; numbers are never reused (§1) |
-| Channels behave differently from chats (a Graph API with no date filter, threads, private and shared channels with their own members) | A half-day spike first; group A built in group chats, channels added after as an adapter (§1) |
+| Channels behave differently from chats (a Graph API with no date filter, threads, private and shared channels with their own members) | A spike first (half a day for standard channels; private and shared ones only if incidents use them, §9); group A built in group chats, channels added after as an adapter (§1) |
 | Reading chat messages with an app-only token may need a protected-API access request | Checked in step 0 (§9) and proven by the walking skeleton in spec 002 |
 | Option B is the default when inbound is forbidden, but it's the least specified path | Paper design in stage 1 of the spike; conditional `relay-delivery` spec before the walking skeleton (§7) |
 
