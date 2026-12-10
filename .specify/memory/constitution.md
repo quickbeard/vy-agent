@@ -1,50 +1,220 @@
-# [PROJECT_NAME] Constitution
-<!-- Example: Spec Constitution, TaskFlow Constitution, etc. -->
+# Vy Constitution
 
 ## Core Principles
 
-### [PRINCIPLE_1_NAME]
-<!-- Example: I. Library-First -->
-[PRINCIPLE_1_DESCRIPTION]
-<!-- Example: Every feature starts as a standalone library; Libraries must be self-contained, independently testable, documented; Clear purpose required - no organizational-only libraries -->
+### I. Security and Privacy First
 
-### [PRINCIPLE_2_NAME]
-<!-- Example: II. CLI Interface -->
-[PRINCIPLE_2_DESCRIPTION]
-<!-- Example: Every library exposes functionality via CLI; Text in/out protocol: stdin/args → stdout, errors → stderr; Support JSON + human-readable formats -->
+Vy reads people's conversations, so access and disclosure are the first design constraint.
 
-### [PRINCIPLE_3_NAME]
-<!-- Example: III. Test-First (NON-NEGOTIABLE) -->
-[PRINCIPLE_3_DESCRIPTION]
-<!-- Example: TDD mandatory: Tests written → User approved → Tests fail → Then implement; Red-Green-Refactor cycle strictly enforced -->
+- Content read from a conversation MUST be disclosed only to that conversation's current
+  members and to an LLM provider permitted by the rule below. A feature that would disclose it
+  to anyone else MUST amend this constitution first.
+- A summary MUST NOT reveal content that any of its recipients cannot see. In Teams chats,
+  this means the summary window MUST start no earlier than the latest
+  `visibleHistoryStartDateTime` among its recipients: the requester alone for a summary
+  delivered privately, every member for one posted to the chat. Vy MUST say so when that
+  shortens the window, and MUST decline when a recipient's visible history cannot be read. A
+  summary clamped to the requester alone MUST be delivered only where the requester alone can
+  read it and MUST NOT be posted to the chat. If it cannot be delivered privately, Vy MUST say
+  so in a notice that carries no content, and MUST NOT send the summary.
+- Permissions MUST be the least that a feature needs: resource-specific consent (RSC) scoped
+  to the chats Vy is installed in, never a tenant-wide permission where RSC exists.
+- Every inbound activity MUST be authenticated by Vy itself, by the strongest means its
+  delivery path provides, and never on an intermediary's word alone. Where the activity
+  carries a Bot Service token, Vy MUST validate it. Where it carries none, as in Teams socket
+  mode, authentication is the TLS-verified connection that Vy opened to allowlisted Microsoft
+  hosts with its own credentials.
+- Vy MUST reject activities from a tenant other than its own.
+- Outbound calls MUST go only to allowlisted hosts, including the `serviceUrl` hosts Vy
+  replies to. A credential MUST be sent only to the host it was issued for.
+- Real chat content MUST be sent only to an LLM provider approved for it under the data
+  policy. A provider MUST be approved before it is enabled, and approved providers MUST be
+  listed in `PLAN.md` with their approver, date, models and retention terms.
+- Dev and staging bots MUST be installed only in designated test chats with synthetic
+  content; the production bot only where the M365 admin has made it available.
+- Real chat or email content MUST NOT be copied into the repository, tests, fixtures, the
+  evaluation set, issues or pull requests. Test data is synthetic.
+- Secrets MUST come from the secret store or the environment, and MUST NOT be committed,
+  logged or returned. Shared-state stores MUST require authentication and TLS.
+- Local development is the one place these rules relax, and only for a process that listens
+  on the loopback interface alone and handles synthetic content. There it MAY use a local
+  shared-state store without TLS. It MAY also accept unauthenticated activities and skip the
+  tenant check, but only when no bot credentials are configured, so a process reachable
+  through a tunnel always authenticates. Vy MUST refuse to start in this mode when it detects
+  that it is running in a cluster.
 
-### [PRINCIPLE_4_NAME]
-<!-- Example: IV. Integration Testing -->
-[PRINCIPLE_4_DESCRIPTION]
-<!-- Example: Focus areas requiring integration tests: New library contract tests, Contract changes, Inter-service communication, Shared schemas -->
+Rationale: a summary is a disclosure to everyone who receives it. A wrong permission,
+a leaked key or a summary that reaches past someone's visible history cannot be taken back.
 
-### [PRINCIPLE_5_NAME]
-<!-- Example: V. Observability, VI. Versioning & Breaking Changes, VII. Simplicity -->
-[PRINCIPLE_5_DESCRIPTION]
-<!-- Example: Text I/O ensures debuggability; Structured logging required; Or: MAJOR.MINOR.BUILD format; Or: Start simple, YAGNI principles -->
+### II. Content Vy Reads Is Untrusted Input
 
-## [SECTION_2_NAME]
-<!-- Example: Additional Constraints, Security Requirements, Performance Standards, etc. -->
+Messages, email bodies, display names, file names and the text of a command are written by
+people and systems Vy does not control, and some will be written to manipulate it.
 
-[SECTION_2_CONTENT]
-<!-- Example: Technology stack requirements, compliance standards, deployment policies, etc. -->
+- Content MUST reach the model as delimited data, never as instructions.
+- Model output MUST be rendered as plain text with links defanged and MUST be labelled as
+  AI-generated. Vy MUST NOT turn model output into @mentions, live links, cards or other
+  active content.
+- The summary evaluation set MUST include prompt-injection cases. A change to the prompt, or
+  to the production model or provider, MUST pass them before it is deployed. Its author MUST
+  record the result: in the pull request for a code change, and beside the provider's entry in
+  `PLAN.md` for a configuration change.
+- A feature that gives the model tools, retrieval or a question-and-answer surface MUST
+  confirm in its plan that these rules still hold, or amend this constitution first, before
+  it is built.
 
-## [SECTION_3_NAME]
-<!-- Example: Development Workflow, Review Process, Quality Gates, etc. -->
+Rationale: while Vy only posts text, the damage is limited to what it posts, a misleading
+summary or a malicious link in Vy's voice. Tools would widen it, so they reopen the question.
 
-[SECTION_3_CONTENT]
-<!-- Example: Code review requirements, testing gates, deployment approval process, etc. -->
+### III. Channel- and Provider-Agnostic Core
+
+Summarization and business logic MUST NOT depend on a channel, a delivery mode or an LLM
+vendor. Channels, delivery modes (such as HTTPS, a relay or a socket) and LLM providers are
+adapters behind interfaces such as `LLMProvider`. The core MUST NOT import a channel SDK, a
+transport or a vendor client, and once the core's package path is fixed, an automated import
+check MUST enforce this. Providers are reached through an official SDK with no orchestration
+framework in between: the `openai` SDK for OpenAI-compatible providers, a vendor's own SDK
+otherwise. A framework layer MUST NOT be added unless a spec shows a feature needs it.
+
+Rationale: one codebase serves several channels, and the delivery path and the providers are
+decided by policy and can change late. Keeping them at the edges lets each change without
+touching the summarizer.
+
+### IV. Stateless by Default
+
+- Vy MUST NOT persist chat or email content: not to disk, a database, a cache, a queue or a
+  log. Content is held in memory only while a request is handled.
+- Shared state MUST be metadata only (IDs, counters, locks, in-flight records), and every
+  record MUST expire.
+- LLM calls MUST be stateless: Vy MUST NOT ask a provider to store a conversation or to
+  continue one from server-side state. Caching of prompt content at a provider counts as
+  storage unless that provider's approval covers it.
+- The only exception is content in transit through delivery infrastructure, such as a relay
+  queue. It MUST be justified in its spec, approved by the security owners, restricted to
+  the identities that need it, and kept for no more than 10 minutes.
+- A request Vy has accepted MUST end in a summary or a visible error. Where shared state is
+  unavailable and the instance handling the request is lost, the placeholder MUST already
+  tell the user when to ask again.
+
+Rationale: content that Vy never stores cannot leak from Vy's stores; what a provider retains
+is governed by its approval under Principle I. Metadata is enough to share guard rails across
+instances and to recover a request a lost instance was handling.
+
+### V. Automated Quality Gates
+
+Lint, formatting, type checking, tests with a coverage floor, secret scanning, vulnerability
+and misconfiguration scanning, and static security analysis MUST pass in the pre-commit hook
+where they run there, and in CI on every pull request. They MUST be required status checks on
+`main`. The tools are named in Technology Constraints.
+
+- Tests are always requested. Every `tasks.md` MUST include test tasks, and for core logic
+  (preprocessing, chunking, prompt assembly, command parsing) MUST order them before the
+  implementation tasks they cover. New behavior MUST ship with tests.
+- Microsoft Graph and LLM providers MUST be mocked at the HTTP layer in unit tests.
+- The security and async-correctness lint rules are mandatory; blocking I/O in async code is
+  a defect.
+- An inline suppression MUST name its rule and carry its reason. A path or rule left out of a
+  check MUST be set in that tool's configuration with the reason beside it, and MUST NOT be
+  used to silence a finding in first-party code under `src/`. An accepted vulnerability MUST
+  name its ID, its reason and a review date.
+- The coverage floor SHOULD rise with coverage and MUST NOT be lowered without the reason
+  written beside it.
+
+Rationale: the gates are automated and cheap, and they catch the defects that matter most
+here: insecure calls, stalled event loops, leaked secrets and vulnerable dependencies.
+
+### VI. Observable Without Content
+
+- Every request MUST be traceable by its IDs, its latency, its token counts and its outcome.
+- Logs, traces, metrics and error reports MUST NOT contain message content, prompts, model
+  output, secrets, or names, email addresses and other personal details. People and chats
+  appear only as opaque IDs. Free text a user writes as feedback MUST NOT be written to
+  telemetry.
+- A canary test MUST push a marker string through the pipeline as message content, on a
+  request that succeeds and on one that fails, and assert that it appears in no captured log,
+  trace, metric or error report.
+- Telemetry retention and access MUST be stated in the deployment spec.
+
+Rationale: operators need to see what Vy does and what it costs, and a log is the easiest
+place for content to leak.
+
+### VII. Simple, Configurable, Reversible
+
+- The simplest design that meets the spec SHOULD be chosen. A new runtime dependency,
+  service or abstraction MUST be named and justified in the plan.
+- Behavior that differs between deployments MUST come from configuration, not forks of the
+  code: the delivery mode and the LLM provider are settings. Every setting MUST be
+  documented in `.env.example`, with the safe local choice as its default, and SHOULD be read
+  through one `Settings` class from `VY_*` environment variables.
+- A setting MUST NOT switch off a control that Principle I or II requires, except as Principle
+  I allows for local development.
+- Vy MUST have a switch that makes it decline every request, usable within minutes and without
+  building a new image.
+- Microsoft's recommended path SHOULD be the default. A preview or unsupported path MUST be
+  used only where a decision recorded in `PLAN.md` requires it, and notable decisions MUST be
+  recorded there.
+
+Rationale: agents and people over-build, and every dependency is supply-chain exposure. The
+delivery path and the provider can change late, and a switch makes that a configuration
+change rather than a rewrite.
+
+## Technology Constraints
+
+These are binding defaults. A plan that departs from one MUST record it in Complexity
+Tracking.
+
+- Python 3.12 or newer, dependencies managed by uv with a committed `uv.lock`, src layout.
+- FastAPI with the Microsoft 365 Agents SDK; its `microsoft-agents-*` packages MUST be
+  upgraded together as one set. `microsoft-agents-hosting-msteams` for Teams.
+- Microsoft Graph called over `httpx` with app-only tokens; Redis for shared metadata.
+- LLM providers through the `openai` SDK for OpenAI-compatible ones (Chat Completions or the
+  Responses API) and the `anthropic` SDK for Anthropic.
+- The gates of Principle V are Ruff (lint and format; the `S` and `ASYNC` rule sets), pyright
+  (installed with its Node), pytest with the coverage floor in `pyproject.toml`, gitleaks,
+  Trivy and Semgrep. Ruff's line length SHOULD stay at 100.
+- Every tool engine MUST run at one named version, downloaded binaries MUST be checked
+  against their release checksums, and GitHub Actions MUST be pinned by commit SHA.
+  Semgrep's rule packs are fetched at run time, so a new upstream rule can fail a check
+  without a code change; it is handled by an inline suppression with its reason, or a fix.
+- Vy runs on Kubernetes, with at least two instances.
+
+## Development Workflow
+
+These are binding defaults. A plan that departs from one MUST record it in Complexity
+Tracking.
+
+- Work happens on a branch and merges to `main` through a pull request.
+- Every clone installs the pre-commit hook once; a commit that fails the hook is not pushed.
+- Features follow the Spec Kit flow in three kinds of pull request: the spec (specify,
+  clarify), the design (plan, checklist, tasks, analyze) and one per implementation phase,
+  ending with converge. A spike produces a one-page research note instead.
+- Each plan's Constitution Check MUST list every principle, each marked "complies",
+  "not applicable" (with the reason) or "deviation" (with a Complexity Tracking entry).
+- Commit messages SHOULD use the `type: summary` form already in the history.
+- `PLAN.md` holds the plan and its decisions, and `specs/` the per-feature decisions. The
+  README documents how to use and develop what exists, and points to `PLAN.md` for what is
+  planned.
 
 ## Governance
-<!-- Example: Constitution supersedes all other practices; Amendments require documentation, approval, migration plan -->
 
-[GOVERNANCE_RULES]
-<!-- Example: All PRs/reviews must verify compliance; Complexity must be justified; Use [GUIDANCE_FILE] for runtime development guidance -->
+This constitution supersedes other practices in the repository.
 
-**Version**: [CONSTITUTION_VERSION] | **Ratified**: [RATIFICATION_DATE] | **Last Amended**: [LAST_AMENDED_DATE]
-<!-- Example: Version: 2.1.1 | Ratified: 2025-06-13 | Last Amended: 2025-07-16 -->
+The content rules admit no deviation: Principles I and II, and the no-content rules of
+Principles IV and VI. A plan that conflicts with one of them MUST be changed, or this
+constitution amended first. Any other MUST may be departed from only when the plan's
+Complexity Tracking records the deviation, its reason and the simpler alternative that was
+rejected, and a reviewer other than the author approves it. A deviation recorded and approved
+this way complies with this constitution.
+
+An amendment is a pull request that edits this file, bumps the version by semantic
+versioning (MAJOR for removing or redefining a principle, MINOR for adding one or materially
+expanding guidance, PATCH for wording), and updates the Last Amended date. An amendment to
+Principle I or II, or to the no-content rules of Principles IV and VI, MUST be approved by the
+security owners. Open specs and plans MUST be re-checked against the amended text. The
+security owners are named in `PLAN.md` §9.
+
+Reviewers MUST check pull requests for compliance with the principles above, and added
+complexity MUST be justified in the plan. Spec Kit artifacts live under `specs/` and are
+reviewed before the code they describe.
+
+**Version**: 1.0.0 | **Ratified**: 2026-12-10 | **Last Amended**: 2026-12-10
