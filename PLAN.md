@@ -1,10 +1,13 @@
 # Vy Agent: Project Plan
 
-_Last updated: 2026-12-09_
+_Last updated: 2026-12-10_
 
-Vy is an AI assistant for a Microsoft 365 tenant. It starts in Microsoft Teams group chats, where
-users @mention it (`@vy`) to get a summary of the conversation. More Teams features will follow (to
-be defined after feedback), and Outlook comes once the Teams features ship. Vy is built on the
+Vy is an AI assistant for a Microsoft 365 tenant, built for the security operations centre's
+incident conversations: Teams group chats and channels where the team handles security cases with
+a large impact, hands out tasks, and brings people in partway through. It starts in Microsoft Teams
+group chats, where users @mention it (`@vy`) to get a summary of the conversation. Phase 1b adds
+channels and the incident features: briefs, task tracking, indicator lists and case lookup in the
+SOC's case backend (§1). Outlook comes once the Teams features ship. Vy is built on the
 **Microsoft 365 Agents SDK (Python)** so that one codebase can serve several channels. It is
 developed with **Spec-Kit** (spec-driven development) and runs on **Kubernetes**.
 
@@ -15,17 +18,165 @@ developed with **Spec-Kit** (spec-driven development) and runs on **Kubernetes**
 | Phase | Channel | Capability | Order |
 |---|---|---|---|
 | 1a | Microsoft Teams (group chats) | `@vy summarize`: summarize the chat over a time window or the last N messages, delivered privately to the requester (§3); presets for OpenAI, LiteLLM, OpenRouter and Ollama, over Chat Completions or the Responses API; the one named in step 0 is tested end to end, the rest are stub-tested (§4.1) | First release |
-| 1b | Microsoft Teams | Further Teams features: two candidates so far (the missing-history nudge and shared catch-ups, below); the rest **to be defined**, waiting on stakeholder feedback | After 1a |
+| 1b | Microsoft Teams (group chats and channels) | The incident features (below): channels; incident briefs, handovers and post-incident drafts; an indicator list; task tracking; case lookup and linking; questions about the conversation; opt-in proactive updates. Also the missing-history nudge and shared catch-ups (below) | After 1a, group by group (below) |
 | 2 | Outlook | Summarize email conversations (shape decided in its own spec, see §8) | After all Teams features |
 | — | All channels | Anthropic as an LLM provider, on its native client (§4.1) | A later phase; order relative to 1b to be decided |
 
 Out of scope for Phase 1a: Teams channels and meetings, Q&A over chat history, storing chat data.
-Some of these may come back as Phase 1b features once feedback is in.
+Channels and questions about the conversation come in Phase 1b (below); meeting chats and storing
+chat content stay out.
 
-Phase 1b features will be added to this plan, and to the backlog in §7, as feedback arrives. Each
-one gets its own Spec-Kit spec.
+Each Phase 1b feature gets its own Spec-Kit spec (§7).
 
-### Phase 1b candidates
+### Phase 1b: incident features
+
+The stakeholders' requests of 10 Dec 2026, for the SOC's incident conversations: handle security
+cases with a large impact, hand tasks to the right people and know who is doing what, bring late
+joiners up to speed, and look up cases, with their triaged alerts, in the SOC's case backend
+through its API.
+
+**Settled on 10 Dec 2026:**
+- **Conversations:** group chats and channels. Every member is an internal user of the tenant;
+  guests and external members are never in them.
+- **Case backend access:** Vy calls the API with one common read-only account, not with each
+  person's own access. This is interim: the backend's development team (Team Dev) will say whether
+  the API can check one user's access, and the design is revisited then (§11).
+- **Tasks:** the case backend doesn't track tasks, so Vy does, within constitution principle IV
+  (task tracking, below).
+
+**Rules every incident feature follows:**
+- **Private by default.** A reply that carries conversation content goes to the requester only, as
+  a summary does (§3). Adding `for everyone` posts it to the conversation instead; in a group chat
+  it then starts no earlier than the latest visible history among the members (constitution
+  principle I), and says so when that shortens it.
+- **Commands, not model-chosen actions.** Code parses each `@vy` command and makes every API call;
+  the model never picks one. A task's owner comes from the @mention in a person's own command,
+  never from model output.
+- **Everything Vy reads is untrusted.** Messages and case fields (alert payloads, command lines,
+  file names, URLs, hostnames) are written by attackers as often as by colleagues. They reach the
+  model as delimited data, and every reply renders them as plain text with links defanged, whether
+  or not a model produced it.
+
+| Group | Features | Constitution | Also needs |
+|---|---|---|---|
+| A | Channels; incident brief and handover; post-incident draft; indicator list; task tracking | Within 1.0.0 | Phase 1a (specs 002–005) |
+| B | Case lookup and linking; a linked case's state in briefs | Case data is outside the content rules today: needs the case-data amendment (below), approved by the security owners | The security owners named (§9); an LLM provider approved for case data; Team Dev's answers (§9) |
+| C | Questions about the conversation, with links to the source messages | Principle II: the plan confirms its rules hold for a question-and-answer surface; the citation links need the clarification in the amendment (below) | Channel support from group A |
+| D | Opt-in proactive updates: case changes, stale tasks, scheduled briefs | Within 1.0.0 once group B is in; a post to the conversation follows the `for everyone` rule | Groups A and B |
+| E | Writing outside the conversation: briefs or tasks to the case backend, updates by email, indicator enrichment by external services | Not planned: each discloses conversation content outside it, which principle I forbids, so each needs its own amendment of a no-deviation rule | The security owners' agreement |
+
+Group A needs no amendment, so it starts right after Phase 1a, while the amendment for groups B and
+C goes through the security owners.
+
+**Channels** (group A, first, because the other features must work in both):
+- Vy is installed in a team (manifest scope `team`) with the team RSC permissions
+  `ChannelMessage.Read.Group` and `TeamMember.Read.Group`, and reads channel messages and their
+  replies through Graph (`/teams/{id}/channels/{id}/messages` and `.../replies`).
+- A request in a channel covers the thread it was made in, or the channel's posts over a window;
+  the spec decides the default.
+- **Visibility:** a channel has no per-member visible history as a chat does: a member of a
+  standard channel sees all of it, and a member of a private or shared channel sees that channel's
+  whole history. The spec verifies this, and Vy checks that the requester is a member of the
+  channel, since private and shared channels have their own members. A shared channel can hold
+  members of other tenants, so Vy declines in a shared channel with any external member.
+- **To verify in the spec:** whether targeted messages work in channels (the one-on-one fallback
+  otherwise), whether Vy can be added to private and shared channels, and whether app-only channel
+  reads need the protected-API access request (§9).
+
+**Incident brief and handover** (`@vy brief`, `@vy handover`, group A): a summary in a fixed
+format: impact, current status, timeline, decisions, open tasks and the next update time. The same
+output serves late joiners and shift changes. It runs on spec 004's pipeline with its own prompt.
+The open tasks come from task tracking and are rendered by code, not by the model. The next update
+time appears only when the conversation states one; the model never sets one. The evaluation set
+gains synthetic incident transcripts, with injection cases hidden in pasted alerts and log lines.
+With group B, a linked case's state is added.
+
+**Post-incident report draft** (`@vy report`, group A): timeline, decisions and outstanding
+actions over the incident's whole window, delivered privately to the requester, normally the
+incident lead, who edits it and posts it. Vy never posts it itself.
+
+**Indicator list** (`@vy indicators`, group A): every IP address, domain, URL, file hash and email
+address in the window, found by code (no model, no LLM provider), deduplicated and defanged
+(`hxxp`, `[.]`), each with a link to the first message that mentions it, built by code from that
+message's ID. Hostnames follow a pattern set in configuration, since internal names have no fixed
+form. A long list is capped, with a count of the rest, within Teams' message size. Vy never looks
+an indicator up in an external service (group E).
+
+**Task tracking** (group A): `@vy assign @Minh isolate host X`, `@vy done 3`, `@vy reopen 3`,
+`@vy tasks`, `@vy tasks @Minh`.
+- **The conversation is the record.** A task's text stays in the message that assigned it. Redis
+  keeps an index per conversation with no text in it: each task's number, the assigning message's
+  ID, the assignee's and assigner's opaque IDs, its status and its times. That is metadata under
+  principle IV, so no amendment is needed. Each entry expires a configurable time after its last
+  change (30 days by default).
+- **Numbers come from the order of the assign commands in the conversation**, so if the index is
+  lost or expires, Vy rebuilds it from the conversation's history with the same numbers.
+- **Listing** shows each task's number, owner, status and age, and its text read from the
+  assigning message at that moment: an edited message shows its new text, and a deleted one
+  removes the task. In a group chat, a task assigned before the requester's visible history starts
+  is listed without its text ("assigned before you joined").
+- **Who:** the owner is the person @mentioned in the command. Vy confirms with the number and the
+  owner's name only ("Task 3: Minh"), which repeats nothing the command didn't already show. Any
+  member may close or reopen a task, and the index records who did.
+- **"What is Minh working on?"** is `@vy tasks @Minh`, for this conversation only: other
+  conversations' tasks would disclose their content (principle I). A free-text form of the
+  question belongs to group C.
+
+**Case lookup and linking** (group B): `@vy case 4821`, `@vy link case 4821`,
+`@vy unlink case 4821`.
+- Code parses the command, calls the case API with Vy's read-only account, and renders a fixed set
+  of fields: status, severity, owner, affected assets, and the triaged alerts (a count and the most
+  severe few). No model is involved, and nothing is stored but the link.
+- **Who can see a case:** the common account can read any case, so anyone who can reach Vy can
+  read any case. Until Team Dev answers, the controls are: the production app is available only to
+  SOC personnel (M365 admin, §9); Vy shows case data only in conversations whose members are all
+  internal users of the tenant, checked on every request; and every lookup is recorded as
+  telemetry with opaque IDs (who, which case, which conversation).
+- **Where:** in the conversation, because showing the case to the group is the point. The
+  case-data amendment must allow this.
+- **A link** is a Redis record from the conversation's ID to the case's ID: metadata that expires
+  30 days after its last use. Briefs in a linked conversation add the case's state, fetched at the
+  time. Case data goes to an LLM provider only if that provider's approval covers case data
+  (§4.1).
+- The API's host joins the allowlist, the account's credential comes from the secret store, and
+  every call has a timeout.
+
+**Questions about the conversation** (`@vy ask when was the firewall rule changed?`, group C): Vy
+fetches the window, clamped as a summary is, and passes it to the model as delimited data with
+each message's ID. The model answers with the IDs it relied on; code checks each one against the
+fetched messages, drops any it doesn't know, and builds the links itself. Nothing is indexed or
+embedded, because an index of content is stored content (principle IV). The reply is private by
+default.
+
+**Proactive updates** (group D, opt-in per conversation, off by default): `@vy watch case 4821`,
+`@vy nudge after 4h`, `@vy brief every 2h`, `@vy stop`.
+- **Case changes:** Vy polls each watched case through the API, which works in every delivery mode,
+  and posts a note naming what changed (status, severity, owner, new alerts). A webhook would need
+  an inbound endpoint that authenticates the backend (principle I), so it is considered only with
+  HTTPS delivery.
+- **Stale tasks:** a private note to the owner when a task has had no `@vy` update for the set time.
+- **Scheduled briefs:** posted to the conversation under the `for everyone` rule.
+- **What Vy keeps:** the conversation reference (its `serviceUrl` re-validated before use, §3), the
+  schedule and each case's last-seen version: metadata that expires, renewed while the watch is on.
+  One pod runs each tick, under a Redis lock. `@vy stop` ends every watch in the conversation, and
+  the off switch stops them all.
+
+**The case-data amendment** (constitution 1.1.0, proposed once the security owners are named, §9).
+It touches no-deviation rules, so the security owners approve it before group B or C is specified:
+- Case data, meaning anything read from the case backend, joins chat and email content under the
+  content rules: never persisted, cached or logged (principles IV and VI), and untrusted input
+  rendered as plain text with links defanged whether or not a model touched it (principle II).
+- Principle I gains a disclosure rule for it: case data may be shown only in a conversation where
+  Vy is installed and every member is an internal user of the tenant, and sent only to an LLM
+  provider approved for case data.
+- Principle I's least permission: until the API can check one user's access, a read-only account
+  limited to the cases the SOC handles is the least the feature needs; the amendment says so and
+  names the residual risk (§11).
+- Principle II: a link built by code from a message ID the model returned, after checking it
+  against the messages Vy fetched, is not model output turned into a live link.
+- Technology Constraints: the case API over `httpx`.
+
+### Phase 1b: late joiners
 
 Both answer the same gap: a member added to a chat without its history gets summaries only from
 the moment they joined (§10), because Teams hides the earlier messages from them on purpose. The
@@ -113,6 +264,10 @@ the security owners are named (§9) and agree, not before.
 | Summary delivery | **Private to the requester:** a targeted message in the group chat that only the requester sees, with the requester's one-on-one chat with Vy as the fallback (§3) | The window is clamped to the requester's own visible history, so nobody gets a shortened summary or a refusal because of another member. The Agents SDK sends targeted messages (`send_targeted_activity` in `microsoft-agents-hosting-msteams` 1.10.0), with the one-on-one chat as the fallback |
 | Message delivery | Settled in step 0 (§9) by the infrastructure and security owners. If a filtered inbound endpoint is allowed: **HTTPS endpoint**, as Microsoft recommends for production. If not: a relay in Azure (Option B) by default, or Teams socket mode if the spike adopts it (§5, §6); `VY_DELIVERY=http|relay|socket` | HTTPS delivery is GA and serves every channel; socket mode is a Teams-only public preview that needs no inbound access |
 | Development process | Spec-Kit, one spec per feature (§7) | Specs, plans and tasks are reviewed before code |
+| Phase 1b scope | The SOC's incident features, in groups A to E (§1) | The stakeholders' requests of 10 Dec 2026 |
+| Conversations (Phase 1b) | Group chats and channels; internal members only | Incidents run in both; guests and external members are never in them |
+| Case backend access | One common read-only account, interim | Team Dev will say whether the API can check one user's access; revisited then (§11) |
+| Task tracking | The conversation is the record; Redis holds an index of IDs and statuses that expires | The case backend doesn't track tasks, and principle IV forbids storing their text (§1) |
 
 ## 3. Architecture
 
@@ -208,8 +363,8 @@ Flow of one request:
   users, which would need another permission (constitution principle I). If neither works, Vy tells
   the requester in a short notice with no content and sends nothing; it never posts the summary in
   the chat (constitution principle I).
-- A summary shared with the whole chat, clamped to what every member can see, can come later as
-  an explicit command (for example `@vy summarize for everyone`), as a Phase 1b candidate.
+- A summary shared with the whole chat, clamped to what every member can see, comes in Phase 1b
+  as an explicit command (`@vy summarize for everyone`), under the `for everyone` rule (§1).
 
 Acknowledging first and replying later is required: Bot Service waits about 15 s for an answer,
 and in socket mode the reply frame must arrive within the envelope's `deadlineMs` (25 s today).
@@ -249,6 +404,7 @@ Because the summary is built in the background, a pod that stops must not lose i
 | Graph | `httpx` with MSAL client-credentials tokens (app-only, RSC) |
 | LLM | The `openai` SDK (`AsyncOpenAI`) for every OpenAI-compatible provider, behind Vy's `LLMProvider` interface (§4.1); the `anthropic` SDK later; `tiktoken` for token budgeting, with a safety margin for non-OpenAI models, and its encoding files baked into the image (`TIKTOKEN_CACHE_DIR`), because it otherwise downloads them on first use |
 | Config and secrets | `pydantic-settings`; secrets from Kubernetes Secrets or the cluster's secret manager |
+| Case backend (Phase 1b) | `httpx` with one read-only service account; the API's host on the allowlist (§1) |
 | Shared state | Redis (metadata only, with TTLs): deduplication, rate limits, per-requester locks, in-flight summary records |
 | Observability | `structlog` and OpenTelemetry; metadata only, never message content |
 | Tests and code quality | `pytest`, `pytest-asyncio`, `respx`; `ruff` (lint and format), `pyright` (types) |
@@ -561,7 +717,13 @@ backbone every feature follows.
 | TBD | `anthropic-provider` | Later phase: Anthropic on its native client (§4.1) |
 | TBD | `missing-history-nudge` | Phase 1b candidate (§1): a private note to whoever added a member without history; no chat content |
 | TBD | `shared-catch-up` | Phase 1b candidate (§1): a member shares a previewed summary with a newcomer; needs the security owners' approval and a constitution amendment first |
-| TBD | Other Phase 1b Teams features | To be added after feedback; one spec per feature |
+| TBD | `channel-support` | Phase 1b, group A (§1): Vy in team channels; the team RSC permissions, channel and reply reads, membership and visibility checks, targeted messages or the fallback in channels. Done before the other incident features, which must work in both |
+| TBD | `incident-brief` | Group A: the `brief`, `handover` and `report` formats on the summary pipeline, the `for everyone` rule, incident transcripts with injection cases in the evaluation set |
+| TBD | `indicator-list` | Group A: indicators found by code, deduplicated, defanged, each linked to its first message |
+| TBD | `task-tracking` | Group A: the assign, done, reopen and list commands; a Redis index of IDs that expires and is rebuilt from the conversation |
+| TBD | `case-lookup` | Group B: the case and link commands over the read-only account; needs the case-data amendment, a provider approved for case data, and Team Dev's answers (§9) |
+| TBD | `conversation-questions` | Group C: `@vy ask` with citations checked by code; needs the principle II clarification in the amendment |
+| TBD | `proactive-updates` | Group D: case-change notes, stale-task notes, scheduled briefs; after `case-lookup` |
 | TBD | `outlook-channel` | Phase 2: Outlook (see §8), after the Teams features |
 
 Spec-Kit numbers specs in the order they are created, so the specs after 006 get their numbers
@@ -569,7 +731,7 @@ when they are written.
 
 ## 8. Phase 2: Outlook
 
-Starts after the Teams features ship: Phase 1a and the Phase 1b features still to be defined.
+Starts after the Teams features ship: Phase 1a and the Phase 1b features (§1).
 Its shape is settled in `/speckit-specify` and `/speckit-clarify` for the Outlook spec. Questions to
 settle there:
 - **Interaction model:** do users email or CC Vy (a mailbox through Azure Bot Service's email
@@ -598,7 +760,7 @@ should mostly add a channel adapter and a mail-history source.
 | 3 | Specs 003–005: OpenAI-compatible LLM providers, chat summaries, commands (Phase 1a) | Vy summarizing in a test chat, tested end to end with the production provider; the other presets stub-tested |
 | 4 | Spec 006: production hardening, then production; pilot with a few teams | Vy live in Teams |
 | 5 | Anthropic provider spec | Anthropic selectable by configuration |
-| 6 | Phase 1b: further Teams features (specs added after feedback); order against step 5 to be decided | To be defined |
+| 6 | Phase 1b: channels and the incident features, group A first, then groups B to D as their prerequisites are met (§1); order against step 5 to be decided | Vy handling incidents in chats and channels |
 | 7 | Outlook spec (Phase 2) | Vy in Outlook |
 
 ### Step 0 checklist
@@ -626,6 +788,16 @@ the constitution's first amendment.
 | Does the Agents Playground work without a tunnel? | Engineering | Local development when tunnels aren't allowed (§6) |
 | Does `GET /chats/{id}/messages` (and the members list) succeed with the RSC token in the test chat, or is a protected-API access request needed? | Engineering | Whether a request form, with its lead time, is on the critical path; Microsoft's [Teams API licensing page](https://learn.microsoft.com/graph/teams-licenses) says the Teams APIs it lists have not been metered since 25 August 2025, so billing setup isn't needed |
 | What is the longest acceptable delay before "Working on it…" appears? | Product owner | The target the Option B paper design is compared against (§6); set before the estimate, so the target can't be fitted to it |
+
+**Phase 1b questions**, settled before the spec that needs them:
+
+| Question | Owner | What the answer decides |
+|---|---|---|
+| Can the case API check one user's access to a case? Which cases can the common account read? | Team Dev | Whether `case-lookup` keeps the common account (§1, §11) |
+| The case API's documentation, authentication and rate limits, and a test instance with synthetic cases | Team Dev | `case-lookup`; test data stays synthetic (constitution principle I) |
+| Is case data approved for the production LLM provider? | Security and data owners | Whether briefs include a linked case's state; recorded in §4.1's table |
+| Do the security owners accept the case-data amendment (§1)? | Security owners | Groups B and C |
+| Are the team RSC permissions and installing Vy in teams allowed? Can Vy's availability be limited to SOC personnel? | M365 admin | `channel-support`, and the controls on case lookup |
 
 ### Pilot
 
@@ -680,7 +852,8 @@ Step 4 rolls Vy out to a few teams. Before it starts, spec 006 sets:
     until Vy pulls it. Its time-to-live is a few minutes, and the `relay-delivery` spec justifies it
     under constitution principle IV. A request/response relay holds nothing at rest.
 - Outbound: only Microsoft identity, Bot Connector, Graph, the enabled LLM provider hosts, in socket
-  mode the socket hosts above, and in relay mode the relay or Service Bus hosts.
+  mode the socket hosts above, in relay mode the relay or Service Bus hosts, and from Phase 1b
+  the case backend's API host.
 - **Who can see a summary:** only the requester, through private delivery (§3), so the summary must
   not reveal anything the requester can't see. Vy reads the requester's membership in the chat
   (Graph, app-only, RSC `ChatMember.Read.Chat`) and starts the summary window no earlier than their
@@ -715,7 +888,9 @@ Step 4 rolls Vy out to a few teams. Before it starts, spec 006 sets:
   - every summary is labelled as AI-generated (Teams' native label, if spec 004 confirms it survives
     the edit; a text label otherwise);
   - the spec 004 evaluation set includes injection cases.
-  Any Phase 1b feature that adds tools or Q&A must revisit this.
+  In the SOC's conversations the risk is higher: pasted alerts, log lines and case fields are
+  attacker-written by design. Phase 1b keeps commands parsed by code, so the model still chooses no
+  action, and questions about the conversation (group C) revisit these rules in their plan (§1).
 
 ## 11. Risks and open questions
 
@@ -739,7 +914,12 @@ Step 4 rolls Vy out to a few teams. Before it starts, spec 006 sets:
 | Model and context window of each other provider | To confirm per provider when it is enabled |
 | Summary language (match the chat, or fixed) | To settle in spec 004 |
 | Default scope of `@vy summarize` | To settle in spec 005 |
-| Which further Teams features (Phase 1b), and in what order | Two candidates so far (§1); the rest waits on stakeholder feedback and the pilot's results (§9), added to §1 and §7 when known |
+| Phase 1b order and scope | Groups A to E (§1); the pilot's results (§9) can reorder them |
+| The common case-API account lets anyone who can reach Vy read any case | Interim: the app is available only to SOC personnel, case data is shown only in conversations with internal members only, and every lookup is recorded; Team Dev to say whether the API can check one user's access (§1, §9) |
+| Case data posted in a conversation reaches every member | Internal members only, checked on every request; the case-data amendment (§1) |
+| Attacker-written alert fields or pasted logs steer a brief or an answer | Delimited data, plain-text output with links defanged, no actions chosen by the model, injection cases built from alerts in the evaluation set (§1, §10) |
+| The task index is lost or expires during a long incident | Rebuilt from the conversation's history with the same numbers (§1) |
+| Channels behave differently from chats (visibility, targeted messages, installs in private and shared channels) | Verified in `channel-support` before the other incident features are specified (§1) |
 | Reading chat messages with an app-only token may need a protected-API access request | Checked in step 0 (§9) and proven by the walking skeleton in spec 002 |
 | Option B is the default when inbound is forbidden, but it's the least specified path | Paper design in stage 1 of the spike; conditional `relay-delivery` spec before the walking skeleton (§7) |
 
