@@ -1,14 +1,16 @@
 # Vy Agent
 
-Vy is an AI assistant for Microsoft 365, built for the security operations centre's incident conversations in Microsoft Teams. In its first phase it lives in Teams group chats: mention it (`@vy summarize`) and it sends you, privately, a summary of the conversation, with key points, decisions, action items and open questions. Incident features (channels, briefs, task tracking, indicator lists and case lookup) and Outlook support follow; [PLAN.md](PLAN.md) describes them.
+Vy is an open-source AI assistant for Microsoft Teams, built for security operations centres (SOCs) and their incident conversations; any SOC can deploy it in its own Microsoft 365 tenant. In its first phase it lives in Teams group chats: mention it (`@vy summarize`) and it sends you, privately, a summary of the conversation, with key points, decisions, action items and open questions. Incident features (channels, briefs, task tracking, indicator lists and case lookup) and Outlook support follow; [PLAN.md](PLAN.md) describes them.
 
 - **Built with:** Python, FastAPI, the Microsoft 365 Agents SDK, and Microsoft Graph
-- **LLM:** OpenAI-compatible providers over Chat Completions or the Responses API: tested end to end with the production provider, with presets for the others (OpenAI, LiteLLM, OpenRouter, Ollama) stub-tested; Anthropic later
-- **Message delivery:** an HTTPS endpoint, Microsoft's recommendation for production. If the network policy rules out an inbound endpoint, a relay in Azure by default, or Teams socket mode (public preview, Teams only) if a spike adopts it; chosen with `VY_DELIVERY=http|relay|socket`. Microsoft ships socket mode only in the Teams SDK, so in that case Vy would build its own socket-mode host for the Agents SDK from the Teams SDK's MIT-licensed source
+- **LLM:** OpenAI-compatible providers over Chat Completions or the Responses API, with presets for OpenAI, LiteLLM, OpenRouter and Ollama. LiteLLM, the reference production preset, is tested end to end, and any other preset can be on demand; all are stub-tested in CI. Anthropic later
+- **Message delivery:** chosen per deployment with `VY_DELIVERY=http|socket`: an HTTPS endpoint, Microsoft's recommendation for production, where the network policy allows a filtered inbound endpoint; Teams socket mode (public preview, Teams only) where it doesn't, if a spike shows it works. Microsoft ships socket mode only in the Teams SDK, so Vy builds its own socket-mode host for the Agents SDK from the Teams SDK's MIT-licensed source. A relay in Azure is kept for Outlook later
 - **Runs on:** Kubernetes
 - **Developed with:** [Spec-Kit](https://github.com/github/spec-kit) (spec-driven development)
 
 See [PLAN.md](PLAN.md) for scope, architecture, tech stack, the delivery options and when to use each, the Teams socket-mode spike, and the roadmap.
+
+Each organization that deploys Vy keeps its own record (its answers, approvals and settings) outside this repository, starting from the template in [docs/deployment-record.example.md](docs/deployment-record.example.md) ([PLAN.md §9](PLAN.md#9-roadmap)).
 
 > Status: planning. No application code yet.
 
@@ -157,7 +159,7 @@ Run the four steps on the same branch, reviewing each output as you go, then ope
 
 ```text
 /speckit-plan Python 3.12 with uv; FastAPI with microsoft-agents-hosting-fastapi; delivery through
-the http/relay/socket abstraction from spec 002; Graph via httpx with MSAL app-only tokens; the
+the http/socket abstraction from spec 002; Graph via httpx with MSAL app-only tokens; the
 LLMProvider interface from spec 003; Redis for locks and rate limits; tiktoken for budgeting;
 pytest, respx; an evaluation set of synthetic transcripts.
 ```
@@ -204,9 +206,9 @@ Each phase becomes its own pull request with a `feat:` message, for example `fea
 
 A spike such as spec 001 (the Teams socket-mode spike in [PLAN.md §6](PLAN.md#6-socket-mode-spike-timeboxed)) doesn't use the full loop. It produces a **one-page research note**, `specs/001-socket-mode-spike/research.md`, written by hand or with the agent and merged in a single pull request (`docs: add socket-mode spike findings (001)`). Creating it under `specs/` keeps Spec Kit's numbering, so the next spec is 002.
 
-Spec 001 runs in full only if the infrastructure and security teams rule out a filtered inbound endpoint; otherwise Vy uses the HTTPS endpoint Microsoft recommends, and the note records only the cheap checks. When it runs in full:
-- **Stage 1:** the unmodified Teams SDK for Python and a newly created socket-mode bot answer the cheap questions first (is socket mode enabled for the tenant, do group-chat @mentions arrive over the socket), and a half-day paper design of the relay alternative (Option B) gives socket mode something to be compared with.
-- **Stage 2:** only if stage 1 passes and one of the conditions that make socket mode worth it holds (Option B not approved, not ready in time, or too slow), a prototype of Vy's custom socket-mode host (the Teams SDK's transport, copied, with a Vy adapter for the Agents SDK). The prototype stays on its own branch and is never merged.
+Spec 001 runs in full, because many deployments rule out a filtered inbound endpoint; a deployment that allows one uses the HTTPS endpoint Microsoft recommends and needs no socket mode.
+- **Stage 1:** the unmodified Teams SDK for Python and a newly created socket-mode bot answer the cheap questions first (is socket mode enabled for the tenant, do group-chat @mentions arrive over the socket). If either fails, the spike ends with a no-go.
+- **Stage 2:** only if stage 1 passes, a prototype of Vy's custom socket-mode host (the Teams SDK's transport, copied, with a Vy adapter for the Agents SDK). The prototype stays on its own branch and is never merged.
 
 ### Codex CLI
 

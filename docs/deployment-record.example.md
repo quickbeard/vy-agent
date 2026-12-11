@@ -1,0 +1,48 @@
+# Deployment record: <organization>
+
+_Template for a deployment's own record (`PLAN.md` §9). Copy it **outside any clone of this repository**, for example beside the deployment's Kubernetes manifests, and fill it in there. Constitution principle I: a filled-in record MUST NOT be committed to this repository or copied into its specs, issues or pull requests. No secret goes in it either; secrets live in the deployment's secret store._
+
+_Last updated: <date>_
+
+## Deployment checklist
+
+| Question (`PLAN.md` §9) | Answer | Owner | Date |
+|---|---|---|---|
+| Is a filtered inbound endpoint allowed? | | | |
+| If socket mode: do the infrastructure and security teams accept running a Microsoft preview in production, for Vy's whole audience? | | | |
+| If socket mode: is it enabled for the tenant (a new bot connects without a 403), and is the tenant's expected message rate within the numbers the spike published? | | | |
+| Is an Azure receiver with a queue or relay (Option B) acceptable, and under what conditions (subscription, region, retention)? | | | |
+| Which LLM provider receives content, which models, and what is it approved for? | | | |
+| Are RSC consent for chats and teams, and custom app upload, enabled? | | | |
+| Who may use Vy: everyone in the tenant, or a group? | | | |
+| Which team is the designated SOC team (`VY_CASE_TEAM_ID`), who owns it, is it private, and is its membership assigned (not dynamic)? | | | |
+| Which test conversations and teams may dev and staging bots use (`VY_ALLOWED_CONVERSATIONS`)? Is there a separate test tenant? | | | |
+| Which kinds of channel do incidents use, and can shared channels have external members? | | | |
+| For case lookup: an MCP server with case read tools; a confidential client for Vy, with the audience and scope the MCP requires, allowed only the read tools; a separate client and service identity per environment; who rotates and revokes the secret; a test instance with synthetic cases; a tool that finds a case by the reference people type | | | |
+| Can the SOC's identity provider issue an MCP token for a person from their Entra sign-in (federation or token exchange)? | | | |
+
+## Provider approvals
+
+Every provider that receives real content is approved before it is enabled (constitution principle I). A change of production model or provider records its prompt-injection evaluation beside its entry (principle II). A gateway (LiteLLM, OpenRouter) is listed with what it routes to; retention terms as published on the date of approval, with the link (`PLAN.md` §4.1).
+
+| Provider (and, for a gateway, what it routes to) | Models | Approved for | Retention terms | Approver | Date | Injection evaluation |
+|---|---|---|---|---|---|---|
+| | | | | | | |
+
+## Settings
+
+Values for the deployment's non-secret `VY_*` settings (secrets: only where they are stored).
+
+| Setting | Value | Notes |
+|---|---|---|
+| `VY_DELIVERY` | `http` or `socket` | |
+| `VY_ENVIRONMENT` | | `production` only in production |
+| `VY_ALLOWED_CONVERSATIONS` | | Test conversations and teams, outside production |
+| `VY_LLM_PROVIDER`, `VY_LLM_MODEL`, `VY_LLM_BASE_URL`, `VY_LLM_API` | | |
+| `VY_CASE_MCP_URL`, `VY_CASE_TOKEN_URL`, `VY_CASE_SCOPE`, `VY_CASE_TOOLS` | | |
+| `VY_CASE_TEAM_ID` | | The designated SOC team |
+| `VY_CASE_CLIENT_ID`, `VY_CASE_CLIENT_SECRET` | | Where they are stored, not the values |
+
+## Open questions
+
+- <question, owner, date>
