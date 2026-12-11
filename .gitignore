@@ -1,3 +1,7 @@
+# A deployment's record must not be committed (constitution principle I, PLAN.md §9). Keep it
+# outside the repository; this entry only catches a copy left at the root by mistake.
+/[Dd][Ee][Pp][Ll][Oo][Yy][Mm][Ee][Nn][Tt]*.md
+
 # Byte-compiled / optimized / DLL files
 __pycache__/
 *.py[codz]
