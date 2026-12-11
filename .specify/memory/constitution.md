@@ -27,9 +27,12 @@ Vy reads people's conversations, so access and disclosure are the first design c
 - Vy MUST reject activities from a tenant other than its own.
 - Outbound calls MUST go only to allowlisted hosts, including the `serviceUrl` hosts Vy
   replies to. A credential MUST be sent only to the host it was issued for.
+- A deployment is one organization's installation of Vy. Its record holds that
+  organization's answers, approvals and settings, and MUST NOT be committed to this
+  repository or copied into its specs, issues or pull requests.
 - Real chat content MUST be sent only to an LLM provider approved for it under the data
   policy. A provider MUST be approved before it is enabled, and approved providers MUST be
-  listed in `PLAN.md` with their approver, date, models and retention terms.
+  listed in the deployment's record with their approver, date, models and retention terms.
 - Dev and staging bots MUST be installed only in designated test chats with synthetic
   content; the production bot only where the M365 admin has made it available.
 - Real chat or email content MUST NOT be copied into the repository, tests, fixtures, the
@@ -58,7 +61,7 @@ people and systems Vy does not control, and some will be written to manipulate i
 - The summary evaluation set MUST include prompt-injection cases. A change to the prompt, or
   to the production model or provider, MUST pass them before it is deployed. Its author MUST
   record the result: in the pull request for a code change, and beside the provider's entry in
-  `PLAN.md` for a configuration change.
+  the deployment's record for a configuration change.
 - A feature that gives the model tools, retrieval or a question-and-answer surface MUST
   confirm in its plan that these rules still hold, or amend this constitution first, before
   it is built.
@@ -215,4 +218,4 @@ Reviewers MUST check pull requests for compliance with the principles above, and
 complexity MUST be justified in the plan. Spec Kit artifacts live under `specs/` and are
 reviewed before the code they describe.
 
-**Version**: 1.1.0 | **Ratified**: 2026-12-10 | **Last Amended**: 2026-12-10
+**Version**: 1.2.0 | **Ratified**: 2026-12-10 | **Last Amended**: 2026-12-11
