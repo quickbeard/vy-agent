@@ -1,6 +1,6 @@
 #!/bin/sh
-# The pytest job: the test suite. Called by the pytest job of
-# .github/workflows/unit-tests.yml, after it has installed from uv.lock.
+# The pytest job: the test suite. The CI workflow calls it after installing
+# from uv.lock.
 set -eu
 cd "$(dirname "$0")/../.."
 

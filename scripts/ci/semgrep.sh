@@ -1,6 +1,6 @@
 #!/bin/sh
-# The semgrep job: insecure code. Called by the semgrep job of .github/workflows/scan.yml,
-# which installs Semgrep with uv and puts it on the path.
+# The semgrep job: insecure code. The CI workflow that calls it installs Semgrep
+# with uv and puts it on the path.
 set -eu
 cd "$(dirname "$0")/../.."
 
