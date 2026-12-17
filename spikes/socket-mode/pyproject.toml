@@ -1,0 +1,17 @@
+[project]
+name = "socket-mode-spike"
+version = "0"
+description = "Throwaway prototype for the socket-mode spike (PLAN.md section 6). Never merged."
+requires-python = ">=3.12"
+dependencies = ["microsoft-teams-apps>=2.2.1", "python-dotenv>=1"]
+
+[tool.uv]
+package = false
+exclude-newer = "7 days"   # a new release waits a week before it can be locked
+
+[tool.ruff]
+extend = "../../pyproject.toml"
+
+[tool.ruff.lint.extend-per-file-ignores]
+"*.py" = ["T20"]               # these are command-line scripts: they report by printing
+"offline_test.py" = ["S101"]   # assert is how it checks

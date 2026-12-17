@@ -1,0 +1,173 @@
+"""Spike questions 2 and 4: do group-chat messages arrive over the socket, and do replies work?
+
+A throwaway test bot on Microsoft's unmodified Teams SDK. Use it only in test chats with made-up
+content. It records when messages arrive, never what they say.
+
+    uv run bot.py
+
+Every conversation is ignored, apart from noting that something arrived, until its ID is listed in
+`TEST_CONVERSATIONS` (comma separated) in the `.env` at the root of the clone. Then, in that chat:
+
+    @bot ping      a reply everyone sees
+    @bot private   a reply only you see
+    @bot slow      a placeholder now, and the answer after 30 s (the socket's own limit is 25 s)
+    @bot read      reads the chat through Graph and replies with counts only
+"""
+
+import asyncio
+import json
+import logging
+import os
+import signal
+import warnings
+from datetime import UTC, datetime
+from pathlib import Path
+from urllib.parse import quote, urlsplit
+
+warnings.filterwarnings("ignore")
+
+import httpx2  # noqa: E402
+from microsoft_teams.api import MessageActivity, MessageActivityInput  # noqa: E402
+from microsoft_teams.apps import ActivityContext, App  # noqa: E402
+from preflight import network_ok  # noqa: E402
+
+GRAPH = "https://graph.microsoft.com/v1.0"
+REPLY_HOSTS = {"smba.trafficmanager.net"}
+RESULTS = Path(__file__).parent / "results" / "events.jsonl"
+SLOW_SECONDS = 30
+
+app = App(socket_mode=True)
+allowed = {item.strip() for item in os.getenv("TEST_CONVERSATIONS", "").split(",") if item.strip()}
+seen: set[str] = set()
+background: set[asyncio.Task[None]] = set()
+
+
+def record(event: str, **details: object) -> None:
+    row = {"at": datetime.now(UTC).isoformat(timespec="milliseconds"), "event": event, **details}
+    RESULTS.parent.mkdir(exist_ok=True)
+    with RESULTS.open("a") as file:
+        file.write(json.dumps(row) + "\n")
+    print(" ".join(f"{key}={value}" for key, value in row.items()), flush=True)
+
+
+async def graph_count(path: str) -> tuple[int, list[dict[str, object]]]:
+    token = await app.token_provider.get_app_token(
+        "https://graph.microsoft.com/.default", os.environ["TENANT_ID"]
+    )
+    async with httpx2.AsyncClient(timeout=20) as client:
+        answer = await client.get(f"{GRAPH}{path}", headers={"Authorization": f"Bearer {token}"})
+    return answer.status_code, answer.json().get("value", []) if answer.is_success else []
+
+
+async def read_chat(conversation_id: str) -> str:
+    chat = quote(conversation_id, safe="")
+    status, messages = await graph_count(f"/chats/{chat}/messages?$top=20")
+    member_status, members = await graph_count(f"/chats/{chat}/members")
+    with_history = sum("visibleHistoryStartDateTime" in member for member in members)
+    record(
+        "graph",
+        messages_status=status,
+        messages=len(messages),
+        members_status=member_status,
+        members=len(members),
+    )
+    return (
+        f"Messages: HTTP {status}, {len(messages)} read. "
+        f"Members: HTTP {member_status}, {len(members)} read, {with_history} with a visible-history date."
+    )
+
+
+async def answer_later(conversation_id: str, service_url: str) -> None:
+    await asyncio.sleep(SLOW_SECONDS)
+    try:
+        await app.send(conversation_id, f"Done after {SLOW_SECONDS} s.", service_url=service_url)
+        record("slow", sent=True)
+    except Exception as error:  # reported, not raised: nothing awaits this task
+        record("slow", sent=False, error=type(error).__name__)
+
+
+@app.on_message
+async def on_message(ctx: ActivityContext[MessageActivity]) -> None:
+    activity = ctx.activity
+    conversation = activity.conversation
+    tenant = (
+        activity.channel_data.tenant.id
+        if activity.channel_data and activity.channel_data.tenant
+        else None
+    )
+    if (conversation.tenant_id or tenant) != os.environ["TENANT_ID"]:
+        record("refused", reason="another tenant")
+        return
+    service_url = activity.service_url or ""
+    if urlsplit(service_url).scheme != "https" or urlsplit(service_url).hostname not in REPLY_HOSTS:
+        record("refused", reason="unknown reply host", host=urlsplit(service_url).hostname)
+        return
+
+    mentioned = activity.is_recipient_mentioned()
+    delay = (datetime.now(UTC) - activity.timestamp).total_seconds() if activity.timestamp else None
+    record(
+        "message",
+        kind=conversation.conversation_type,
+        mentioned=mentioned,
+        delay_s=round(delay, 2) if delay is not None else None,
+        duplicate=activity.id in seen,
+        listed=conversation.id in allowed,
+        conversation=conversation.id,
+    )
+    if activity.id in seen or conversation.id not in allowed:
+        return
+    seen.add(activity.id)
+    if not mentioned and conversation.conversation_type != "personal":
+        return
+
+    words = (activity.strip_mentions_text().text or "").split()
+    command = words[0].lower() if words else ""
+    try:
+        if command == "ping":
+            await ctx.send("pong")
+        elif command == "private":
+            await ctx.send(
+                MessageActivityInput(text="Only you can see this.").with_recipient(
+                    activity.from_, True
+                )
+            )
+        elif command == "slow":
+            await ctx.send("Working on it…")
+            task = asyncio.create_task(answer_later(conversation.id, service_url))
+            background.add(task)
+            task.add_done_callback(background.discard)
+        elif command == "read":
+            await ctx.send(await read_chat(conversation.id))
+        else:
+            await ctx.send("I'm a test bot. Try: ping, private, slow, read.")
+        record(
+            "replied", command=command if command in {"ping", "private", "slow", "read"} else "help"
+        )
+    except Exception as error:
+        status = getattr(getattr(error, "response", None), "status_code", None)
+        record("reply failed", error=type(error).__name__, status=status)
+
+
+async def main() -> None:
+    logging.getLogger().setLevel(logging.CRITICAL)
+    if not await network_ok():
+        raise SystemExit("Stopped before sending any credential.")
+    socket = app.socket_mode
+    if socket is None:
+        raise SystemExit("Socket mode is off.")
+    socket.events.on("ready", lambda event: record("socket ready", region=event.geo))
+    socket.events.on(
+        "disconnected",
+        lambda event: record("socket lost", region=event.geo, terminal=event.terminal),
+    )
+    socket.events.on("reconnected", lambda event: record("socket back", region=event.geo))
+    # Kubernetes stops a pod with SIGTERM, which a container's first process ignores by default.
+    running = asyncio.create_task(app.start())
+    asyncio.get_running_loop().add_signal_handler(signal.SIGTERM, running.cancel)
+    print(f"Test chats listed: {len(allowed)}. Stop with Ctrl+C.", flush=True)
+    await running
+    record("stopped")
+
+
+if __name__ == "__main__":
+    asyncio.run(main())
