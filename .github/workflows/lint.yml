@@ -4,9 +4,9 @@ name: Lint
 # job checks is in scripts/ci/<job>.sh.
 on:
   push:
-    branches: [main]
+    branches: [main, dev]
   pull_request:
-    branches: [main]
+    branches: [main, dev]
 permissions:
   contents: read
 jobs:

@@ -3,9 +3,9 @@ name: Unit Tests
 # required one. What the job runs is in scripts/ci/pytest.sh.
 on:
   push:
-    branches: [main]
+    branches: [main, dev]
   pull_request:
-    branches: [main]
+    branches: [main, dev]
 permissions:
   contents: read
 jobs:
