@@ -1,7 +1,7 @@
 name: Scan
 # Trivy and Semgrep over the source. What each asks is in scripts/ci/trivy.sh and
 # scripts/ci/semgrep.sh. A job that builds, runs and scans the container image is added
-# with the Dockerfile (spec 006).
+# with the Dockerfile (spec 002).
 on:
   push:
     branches: [main, dev]
