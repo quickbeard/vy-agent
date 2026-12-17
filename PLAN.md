@@ -250,16 +250,16 @@ Because the summary is built in the background, a pod that stops must not lose i
 
 The summarizer talks to one small interface, `LLMProvider` (for example `complete(messages, *, max_tokens) -> text` plus a token-count helper), never to a vendor client directly. Behind it sits the vendor's own SDK, with no framework layer: for one stateless call, a framework adds a dependency without adding capability. LangChain or another framework can come later if a feature needs tools or agents.
 
-**Phase 1a: one client for the OpenAI-compatible providers.** OpenAI, LiteLLM, OpenRouter and Ollama share **one client**: the `openai` SDK's `AsyncOpenAI(base_url=..., api_key=...)`, wrapped in one `OpenAICompatibleProvider`. Each provider is a **preset** of defaults on that client, not a separate adapter. `VY_LLM_API` picks the call: `client.chat.completions.create(...)` or `client.responses.create(...)`. The provider turns either response into plain text, so the summarizer never knows which one ran.
+**Phase 1a: one client for the OpenAI-compatible providers.** OpenAI, LiteLLM, OpenRouter and Ollama share **one client**: the `openai` SDK's `AsyncOpenAI(base_url=..., api_key=...)`, wrapped in one `OpenAICompatibleProvider`. Each provider is a **preset** of defaults on that client, not a separate adapter. `VY_OPENAI_API` picks the call: `client.chat.completions.create(...)` or `client.responses.create(...)`. The provider turns either response into plain text, so the summarizer never knows which one ran.
 
 Configuration:
 
 ```
 VY_LLM_PROVIDER = openai | litellm | openrouter | ollama      # anthropic in a later phase
-VY_LLM_MODEL    = <model id as that provider names it>
-VY_LLM_BASE_URL = <optional; the preset's default otherwise>
+VY_MODEL        = <model id as that provider names it>
+VY_LLM_BASE_URL = <required for litellm; the preset's default otherwise>
 VY_LLM_API_KEY  = <optional for ollama>
-VY_LLM_API      = chat | responses                            # the preset's default otherwise
+VY_OPENAI_API   = chat | responses                            # the preset's default otherwise
 ```
 
 | Provider | Default base URL | Key | Default API | Chat Completions token-limit field | Responses API notes |
@@ -276,7 +276,7 @@ Rules:
 2. **Minimal parameters:** model, output-token limit, timeout, retries. The name of the token-limit field is a preset setting, because support varies by server: `max_output_tokens` for the Responses API, and the preset's own field for Chat Completions (table above). A server that ignored the field would silently drop the output cap. No `temperature`, which some reasoning models reject.
 3. **Per-model limits:** context window and output-token limit are configured per model (chunk sizes depend on them); Ollama's default context size (`num_ctx`) is often far below the model's maximum.
 4. **Key safety:** a key is only ever sent to the base URL its profile names, or to the preset's own address when none is named, never to an address picked up from other environment variables.
-5. **Provider check, never a gate:** at startup, and whenever the provider settings change, Vy sends a tiny **two-turn** request with the chosen API. A failure doesn't stop the pod or fail readiness, since an LLM outage during a deploy would otherwise crash-loop the pods and, in socket mode, drop Teams messages. It is reported as a degraded health status, a metric and a log line (suggesting `VY_LLM_API=chat` when only the first turn worked), and requests get a clear "the model is unavailable" reply.
+5. **Provider check, never a gate:** at startup, and whenever the provider settings change, Vy sends a tiny **two-turn** request with the chosen API. A failure doesn't stop the pod or fail readiness, since an LLM outage during a deploy would otherwise crash-loop the pods and, in socket mode, drop Teams messages. It is reported as a degraded health status, a metric and a log line (suggesting `VY_OPENAI_API=chat` when only the first turn worked), and requests get a clear "the model is unavailable" reply.
 6. **Tests, in two tiers:** every preset is tested under both APIs against a local stub serving `/v1/chat/completions` and `/v1/responses`. The stub is strict, so it tests the request Vy sends rather than accepting anything: it rejects unknown fields, rejects `store: true` and `previous_response_id` for the OpenRouter and Ollama profiles, and checks each preset's token-limit field. LiteLLM, the reference production preset, is also tested end to end in the project's test environment. The same end-to-end suite runs on demand against any provider a deployment configures, with its credentials from the environment and never in CI, so a deployment can try OpenAI, OpenRouter or Ollama before it chooses.
 
 **Later phase: Anthropic.** A second `LLMProvider` on the official `anthropic` SDK, not an OpenAI-compatible shim, so Claude-specific features (adaptive thinking, effort, refusal handling, and prompt caching where the provider's approval covers it, per constitution principle IV) stay available.

@@ -38,7 +38,7 @@ Values for the deployment's non-secret `VY_*` settings (secrets: only where they
 | `VY_DELIVERY` | `http` or `socket` | |
 | `VY_ENVIRONMENT` | | `production` only in production |
 | `VY_ALLOWED_CONVERSATIONS` | | Test conversations and teams, outside production |
-| `VY_LLM_PROVIDER`, `VY_LLM_MODEL`, `VY_LLM_BASE_URL`, `VY_LLM_API` | | |
+| `VY_LLM_PROVIDER`, `VY_MODEL`, `VY_LLM_BASE_URL`, `VY_OPENAI_API` | | |
 | `VY_CASE_MCP_URL`, `VY_CASE_TOKEN_URL`, `VY_CASE_SCOPE`, `VY_CASE_TOOLS` | | |
 | `VY_CASE_TEAM_ID` | | The designated SOC team |
 | `VY_CASE_CLIENT_ID`, `VY_CASE_CLIENT_SECRET` | | Where they are stored, not the values |
