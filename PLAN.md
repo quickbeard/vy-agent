@@ -359,7 +359,7 @@ Microsoft documents the wire protocol so it can be implemented outside its SDKs,
 - **No-go:** question 2 or 4 fails, or question 5 loses messages in an orderly rollout. Teams then has no delivery path where inbound traffic is forbidden: Option B (§5) is brought forward for Teams, or the deployment reopens its inbound question. Either costs the Phase 1a date, and the research note says by how much. If question 1 fails, the spike is blocked, not failed: it moves to a tenant where socket mode is enabled.
 - If question 3 shows that one bot registration can't mix socket mode (Teams) and HTTPS (Outlook), that is a finding, not a no-go: a second bot registration for Outlook is a workable fallback, at the cost of two app identities.
 
-**Deliverables:** a one-page research note in `specs/001-socket-mode-spike/research.md`, a throwaway branch with the prototype (never merged), and a decision record added to this plan.
+**Deliverables:** a one-page research note in `specs/001-socket-mode-spike/research.md`, a throwaway prototype in `spikes/` (never merged into `main`), and a decision record added to this plan. The prototype is on `dev` only while the spike runs, so that it can be built and deployed for testing. It is removed from `dev` when the spike ends, and before `dev` merges into `main`.
 
 ## 7. Development process: Spec-Kit
 
