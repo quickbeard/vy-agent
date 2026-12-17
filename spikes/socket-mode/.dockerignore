@@ -1,0 +1,6 @@
+# Only what the image copies. Everything else, .env files included, stays out of the build.
+*
+!pyproject.toml
+!uv.lock
+!bot.py
+!preflight.py
