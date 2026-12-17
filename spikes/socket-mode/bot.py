@@ -19,6 +19,7 @@ import json
 import logging
 import os
 import signal
+import socket
 import warnings
 from datetime import UTC, datetime
 from pathlib import Path
@@ -30,11 +31,25 @@ import httpx2  # noqa: E402
 from microsoft_teams.api import MessageActivity, MessageActivityInput  # noqa: E402
 from microsoft_teams.apps import ActivityContext, App  # noqa: E402
 from preflight import network_ok  # noqa: E402
+from urllib3.connection import HTTPConnection  # noqa: E402
 
 GRAPH = "https://graph.microsoft.com/v1.0"
 REPLY_HOSTS = {"smba.trafficmanager.net"}
 RESULTS = Path(__file__).parent / "results" / "events.jsonl"
 SLOW_SECONDS = 30
+READ_SECONDS = 20
+
+# Some networks drop a connection that is unused for about two minutes, and tell neither side. The
+# SDK keeps its connections to the sign-in service open and sets no time limit on them, so the next
+# token request would hang for many minutes. Keep-alive stops the connection from looking unused,
+# and the user timeout (in milliseconds) ends one that gets no answer. Changed in place, because
+# urllib3 took this list as a default when it was imported.
+HTTPConnection.default_socket_options += [
+    (socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1),
+    (socket.IPPROTO_TCP, socket.TCP_KEEPIDLE, 20),
+    (socket.IPPROTO_TCP, socket.TCP_KEEPINTVL, 10),
+    (socket.IPPROTO_TCP, socket.TCP_USER_TIMEOUT, 20_000),
+]
 
 app = App(socket_mode=True)
 allowed = {item.strip() for item in os.getenv("TEST_CONVERSATIONS", "").split(",") if item.strip()}
@@ -137,7 +152,9 @@ async def on_message(ctx: ActivityContext[MessageActivity]) -> None:
             background.add(task)
             task.add_done_callback(background.discard)
         elif command == "read":
-            await ctx.send(await read_chat(conversation.id))
+            async with asyncio.timeout(READ_SECONDS):
+                answer = await read_chat(conversation.id)
+            await ctx.send(answer)
         else:
             await ctx.send("I'm a test bot. Try: ping, private, slow, read.")
         record(
