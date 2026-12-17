@@ -19,6 +19,7 @@ Each organization that deploys Vy keeps its own record (its answers, approvals a
 ```bash
 uv sync                          # install the project and the dev tools from uv.lock
 uv run pre-commit install        # once per clone: runs the gates below on every commit
+cp .env.example .env             # your local settings; Git ignores .env
 ```
 
 ### Quality gates
