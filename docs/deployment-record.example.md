@@ -20,7 +20,7 @@ _Last updated: <date>_
 | Which kinds of channel do incidents use, and can shared channels have external members? | | | |
 | For case lookup: an MCP server with case read tools; a confidential client for Vy, with the audience and scope the MCP requires, allowed only the read tools; a separate client and service identity per environment; who rotates and revokes the secret; a test instance with synthetic cases; a tool that finds a case by the reference people type | | | |
 | Can the SOC's identity provider issue an MCP token for a person from their Entra sign-in (federation or token exchange)? | | | |
-| Which language does Vy use by default (`VY_DEFAULT_LANGUAGE`), and what does its persona file say about its creator (`VY_PERSONA_FILE`)? | | | |
+| Which language and time zone does Vy use by default (`VY_DEFAULT_LANGUAGE`, `VY_TIME_ZONE`), what does its persona file say about its creator (`VY_PERSONA_FILE`), and does Vy introduce itself to everyone at install (`VY_INTRODUCE_ON_INSTALL`, off by default)? | | | |
 | How long are unused preferences kept (`VY_PREFERENCE_TTL_DAYS`, at most 365)? | | | |
 | For email summaries: does the M365 admin consent to the delegated `Mail.Read` permission, and does security approve it? | | | |
 
@@ -46,8 +46,10 @@ Values for the deployment's non-secret `VY_*` settings (secrets: only where they
 | `VY_CASE_TEAM_ID` | | The designated SOC team |
 | `VY_CASE_CLIENT_ID`, `VY_CASE_CLIENT_SECRET` | | Where they are stored, not the values |
 | `VY_DEFAULT_LANGUAGE` | `vi` or `en` | Conversations' default |
+| `VY_TIME_ZONE` | | An IANA name; used when Teams sends no time zone |
 | `VY_PERSONA_FILE` | | Where the deployment's persona file is mounted |
 | `VY_PREFERENCE_TTL_DAYS` | | At most 365 |
+| `VY_INTRODUCE_ON_INSTALL` | | Off unless set |
 
 ## Open questions
 
