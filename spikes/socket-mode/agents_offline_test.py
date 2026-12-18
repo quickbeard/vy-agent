@@ -16,6 +16,7 @@ os.environ |= {
     "CLIENT_SECRET": "not-a-secret",
     "TENANT_ID": "tenant-a",
     "TEST_CONVERSATIONS": "19:listed@thread.v2",
+    "SPIKE_MARKER": "zebra-marker",
 }
 
 import agents_bot as bot
@@ -26,6 +27,8 @@ from socket_mode.types import SocketActivityEnvelope
 
 bot.RESULTS = Path(tempfile.mkdtemp()) / "events.jsonl"
 bot.SLOW_SECONDS = 0
+bot.EDIT_SECONDS = 0
+refuse_edits = False
 replies: list[tuple[str, str, dict[str, object]]] = []
 graph_calls: list[str] = []
 
@@ -43,8 +46,24 @@ class LocalOnly:
 
 
 async def reply_service(request: web.Request) -> web.Response:
-    replies.append((request.method, request.path_qs, await request.json()))
+    body = await request.json() if request.can_read_body else {}
+    replies.append((request.method, request.path_qs, body))
+    if request.method == "PUT" and refuse_edits:
+        return web.json_response({"error": {"code": "BadArgument"}}, status=400)
     return web.json_response({"id": f"sent-{len(replies)}"})
+
+
+def marked_row_region_free(rows: list[dict[str, object]]) -> bool:
+    return all(row.get("region") is None for row in rows if row.get("id") == "13")
+
+
+class FakeRegion:
+    """Stands in for one region's socket, as the transport passes it to dispatch."""
+
+    geo = "apac"
+
+    def can_dispatch(self, generation: int) -> bool:
+        return generation == 0
 
 
 async def fake_token(*_: object, **__: object) -> str:
@@ -213,6 +232,44 @@ async def main() -> None:
         )
     )
 
+    # The region whose socket delivered a message, through the transport's own dispatch.
+    replies.clear()
+    # In its own task, as the transport runs each envelope, so the region stays with this message.
+    frame = await asyncio.create_task(
+        bot.host.transport.dispatch(FakeRegion(), 0, message(12, "ping", service))  # type: ignore[arg-type]
+    )
+    assert frame is not None and frame.status == 200, frame
+
+    # The marker word: where another person's words travel, as yes or no.
+    marked = message(13, "ping zebra-marker", service)
+    assert isinstance(marked.payload, dict)
+    marked.payload["entities"] += [
+        {
+            "type": "quotedReply",
+            "quotedReply": {"messageId": "8", "preview": "a zebra-marker quote"},
+        }
+    ]
+    marked.payload["attachments"] = [
+        {
+            "contentType": "text/html",
+            "content": '<blockquote itemtype="x"><p>zebra-marker</p></blockquote><p>ping</p>',
+        }
+    ]
+    await deliver(marked)
+
+    # The private placeholder, replaced by the answer; then Teams refusing the edit.
+    global refuse_edits
+    await deliver(message(14, "edit", service))
+    await asyncio.sleep(0.3)
+    assert [reply[0] for reply in replies] == ["POST", "PUT"], replies
+    assert "isTargetedActivity=true" in replies[0][1] and replies[1][1].endswith("/sent-1"), replies
+    refuse_edits = True
+    await deliver(message(15, "edit", service))
+    await asyncio.sleep(0.3)
+    assert [reply[0] for reply in replies] == ["POST", "PUT", "POST", "DELETE"], replies
+    assert "isTargetedActivity=true" in replies[2][1] and replies[3][1].endswith("/sent-1"), replies
+    refuse_edits = False
+
     log = bot.RESULTS.read_text()
     rows = [json.loads(line) for line in log.splitlines()]
     shaped = next(row for row in rows if row["event"] == "message" and row["id"] == "9")
@@ -225,6 +282,24 @@ async def main() -> None:
     ).items()
     members = next(row for row in rows if row["event"] == "members")
     assert members["added"] == 1 and members["bot_added"] is True, members
+    region = next(row for row in rows if row["event"] == "message" and row["id"] == "12")
+    assert region["region"] == "apac" and shaped["region"] is None, (region, shaped)
+    assert marked_row_region_free(rows), "a region leaked into a later message"
+    marked_row = next(row for row in rows if row["event"] == "message" and row["id"] == "13")
+    assert marked_row["marker_text"] and marked_row["marker_html"] and marked_row["marker_quote"], (
+        marked_row
+    )
+    assert marked_row["html_names"] == "@itemtype,blockquote,p", marked_row
+    assert shaped["marker_text"] is False and shaped["marker_html"] is False, shaped
+    graph = next(row for row in rows if row["event"] == "graph")
+    assert graph["with_history"] == 1, graph
+    assert all("seconds" in row for row in rows if row["event"] == "replied"), rows
+    edits = [row for row in rows if row["event"].startswith("edit")]
+    assert [(row["event"], row.get("updated"), row.get("deleted")) for row in edits] == [
+        ("edit", True, None),
+        ("edit", False, None),
+        ("edit fallback", None, True),
+    ], edits
     for secret in (
         "marker-text",
         "Tester",
@@ -232,6 +307,7 @@ async def main() -> None:
         "Quoted Person",
         "Asia/Saigon",
         "not-a-secret",
+        "zebra-marker",
     ):
         assert secret not in log, f"content, a name, a time zone or a secret was logged: {secret}"
     await runner.cleanup()

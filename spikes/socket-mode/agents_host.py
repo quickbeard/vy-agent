@@ -15,6 +15,7 @@ import asyncio
 import logging
 import time
 from collections.abc import Awaitable, Callable, Sequence
+from contextvars import ContextVar
 
 from microsoft_agents.activity import Activity
 from microsoft_agents.hosting.core import (
@@ -26,6 +27,7 @@ from microsoft_agents.hosting.core import (
 from microsoft_agents.hosting.core.authorization import Connections
 from microsoft_agents.hosting.core.security import OutboundHostValidator
 from socket_mode.envelope import build_reply_frame, is_invoke_envelope, read_envelope_activity
+from socket_mode.geo_socket import GeoSocket
 from socket_mode.transport import DEFAULT_GEOS, SocketModeTransport, SocketModeTransportOptions
 from socket_mode.types import (
     SOCKET_MODE_PROTOCOL_VERSION,
@@ -42,6 +44,19 @@ BOT_FRAMEWORK = AuthenticationConstants.AGENTS_SDK_SCOPE  # https://api.botframe
 DEADLINE_MARGIN = 2.0  # seconds kept back from an envelope's deadline, for the reply frame itself
 
 Turn = Callable[[TurnContext], Awaitable[None]]
+
+# The region whose socket delivered the activity being handled, for the code it runs.
+current_region: ContextVar[str | None] = ContextVar("current_region", default=None)
+
+
+class RegionTransport(SocketModeTransport):
+    """The copied transport, noting which region's socket each activity came through."""
+
+    async def dispatch(
+        self, geo_socket: GeoSocket, generation: int, envelope: SocketActivityEnvelope
+    ) -> ReplyFrame | None:
+        current_region.set(geo_socket.geo)
+        return await super().dispatch(geo_socket, generation, envelope)
 
 
 class SocketAdapter(HttpAdapterBase):
@@ -68,7 +83,7 @@ class SocketModeHost:
         self._connections = connections
         self._on_turn = on_turn
         self.adapter = SocketAdapter(connection_manager=connections, host_validator=host_validator)
-        self.transport = SocketModeTransport(
+        self.transport = RegionTransport(
             SocketModeTransportOptions(geos=tuple(geos)),
             get_bot_token=self.bot_token,
             on_activity=self.handle_envelope,
