@@ -1,7 +1,9 @@
-"""Spike questions 2 and 4: do group-chat messages arrive over the socket, and do replies work?
+"""Spike questions 2, 4 and 5: do group-chat messages arrive over the socket, do replies work, and
+is any message lost or delivered twice when the bot restarts?
 
 A throwaway test bot on Microsoft's unmodified Teams SDK. Use it only in test chats with made-up
-content. It records when messages arrive, never what they say.
+content. It records when messages arrive, their IDs and what they are made of (entity and
+attachment types), never what they say.
 
     uv run bot.py
 
@@ -30,7 +32,14 @@ warnings.filterwarnings("ignore")
 
 import httpx2  # noqa: E402
 import msal  # noqa: E402
-from microsoft_teams.api import MessageActivity, MessageActivityInput  # noqa: E402
+from microsoft_teams.api import (  # noqa: E402
+    ClientInfoEntity,
+    ConversationUpdateActivity,
+    InstallUpdateActivity,
+    MentionEntity,
+    MessageActivity,
+    MessageActivityInput,
+)
 from microsoft_teams.apps import ActivityContext, App  # noqa: E402
 from preflight import network_ok  # noqa: E402
 from urllib3.connection import HTTPConnection  # noqa: E402
@@ -91,6 +100,29 @@ def record(event: str, **details: object) -> None:
     print(" ".join(f"{key}={value}" for key, value in row.items()), flush=True)
 
 
+def shape(activity: MessageActivity) -> dict[str, object]:
+    """What a message is made of, without its text or anyone's name.
+
+    For the plan's open questions: what a pasted mention, a quoted or forwarded message and the
+    sender's time zone look like when they reach a bot.
+    """
+    entities = activity.entities or []
+    client = next((entity for entity in entities if isinstance(entity, ClientInfoEntity)), None)
+    text = activity.text or ""
+    return {
+        "entities": ",".join(sorted({str(getattr(e, "type", "?")) for e in entities})) or "-",
+        "mentions": sum(isinstance(entity, MentionEntity) for entity in entities),
+        "attachments": ",".join(
+            sorted({attachment.content_type or "?" for attachment in activity.attachments or []})
+        )
+        or "-",
+        "blockquote": "<blockquote" in text,
+        "reply_to": activity.reply_to_id is not None,
+        "time_zone": bool(client and client.timezone),
+        "local_time": activity.local_timestamp is not None,
+    }
+
+
 async def graph_count(path: str) -> tuple[int, list[dict[str, object]]]:
     token = await app.token_provider.get_app_token(
         "https://graph.microsoft.com/.default", os.environ["TENANT_ID"]
@@ -148,12 +180,14 @@ async def on_message(ctx: ActivityContext[MessageActivity]) -> None:
     delay = (datetime.now(UTC) - activity.timestamp).total_seconds() if activity.timestamp else None
     record(
         "message",
+        id=activity.id,
         kind=conversation.conversation_type,
         mentioned=mentioned,
         delay_s=round(delay, 2) if delay is not None else None,
         duplicate=activity.id in seen,
         listed=conversation.id in allowed,
         conversation=conversation.id,
+        **shape(activity),
     )
     if activity.id in seen or conversation.id not in allowed:
         return
@@ -189,6 +223,35 @@ async def on_message(ctx: ActivityContext[MessageActivity]) -> None:
     except Exception as error:
         status = getattr(getattr(error, "response", None), "status_code", None)
         record("reply failed", error=type(error).__name__, status=status)
+
+
+@app.on_installation_update
+async def on_installation_update(ctx: ActivityContext[InstallUpdateActivity]) -> None:
+    # Whether Teams tells the bot when it is installed for a person or a chat, and how often.
+    activity = ctx.activity
+    record(
+        "install",
+        action=activity.action,
+        kind=activity.conversation.conversation_type,
+        conversation=activity.conversation.id,
+    )
+
+
+@app.on_conversation_update
+async def on_conversation_update(ctx: ActivityContext[ConversationUpdateActivity]) -> None:
+    activity = ctx.activity
+    me = activity.recipient.id
+    added = activity.members_added or []
+    removed = activity.members_removed or []
+    record(
+        "members",
+        kind=activity.conversation.conversation_type,
+        added=len(added),
+        removed=len(removed),
+        bot_added=any(member.id == me for member in added),
+        bot_removed=any(member.id == me for member in removed),
+        conversation=activity.conversation.id,
+    )
 
 
 async def main() -> None:
