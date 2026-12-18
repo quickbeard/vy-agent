@@ -1,7 +1,7 @@
 """Teams socket mode for the Microsoft 365 Agents SDK: the seam between the two.
 
-Microsoft ships socket mode only in its Teams SDK. Its transport, copied unchanged into
-`socket_mode/`, opens one socket per region and hands each envelope to a callback; Microsoft's own
+Microsoft ships socket mode only in its Teams SDK. Its transport, copied into `socket_mode/` (see
+its README), opens one socket per region and hands each envelope to a callback; Microsoft's own
 `adapter.py` then runs it through the Teams SDK. This module does that job for the Agents SDK:
 envelope in, an `Activity` through the Agents SDK's pipeline, reply frame out.
 

@@ -265,6 +265,9 @@ async def negotiate_signalr(
                 current_url = redirect_url
                 if isinstance(redirect_token, str):
                     current_token = redirect_token
+                # Added for Vy's spike (README.md): the rule takes this line for a token leak, but it
+                # logs a URL without its query, and a flag.
+                # nosemgrep: python.lang.security.audit.logging.logger-credential-leak.python-logger-credential-disclosure
                 logger.debug(
                     "SignalR negotiate redirected to %s (token_replaced=%s)",
                     _safe_url(redirect_url),
