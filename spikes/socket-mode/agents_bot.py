@@ -16,6 +16,7 @@ In a listed chat:
     @bot slow      a placeholder now, and the answer after 30 s, sent proactively
     @bot read      reads the chat through Graph and replies with counts only
     @bot edit      a private placeholder now, replaced by the answer 5 s later
+    @bot remove    a private message now, deleted 5 s later
 
 SPIKE_MARKER, if set, is a made-up word to put in a message that someone then quotes or forwards:
 each message's log line then says whether the word is in its text, in its HTML or in a quote's
@@ -37,9 +38,10 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import quote, urlsplit
 
+import certifi
 import httpx2
 import msal
-from agents_host import SocketModeHost, current_region
+from agents_host import BOT_FRAMEWORK, SocketModeHost, current_region
 from dotenv import find_dotenv, load_dotenv
 from microsoft_agents.activity import (
     Activity,
@@ -166,6 +168,29 @@ def where_marker_is(activity: Activity) -> dict[str, object]:
     return found
 
 
+def text_structure(activity: Activity) -> dict[str, object]:
+    """Where the mention and the first word after it sit in the text, as offsets, and its tags.
+
+    For a quoted reply whose command wasn't recognized: whether something, such as a placeholder
+    for the quote, comes before the mention or between it and the command. Never the text.
+    """
+    text = activity.text or ""
+    names = _Names()
+    names.feed(text)
+    start = text.find("<at")
+    end = text.find("</at>", max(start, 0))
+    after = end + len("</at>") if start >= 0 and end >= 0 else -1
+    rest = text[after:] if after >= 0 else ""
+    word = after + len(rest) - len(rest.lstrip()) if rest.strip() else -1
+    return {
+        "text_len": len(text),
+        "text_tags": ",".join(sorted(names.names)) or "-",
+        "mention_at": start,
+        "word_at": word,
+        "word_is_tag": word >= 0 and text[word] == "<",
+    }
+
+
 def shape(activity: Activity) -> dict[str, object]:
     """What a message is made of, without its text or anyone's name (as in bot.py)."""
     entities = activity.entities or []
@@ -186,6 +211,7 @@ def shape(activity: Activity) -> dict[str, object]:
         "local_time": activity.local_timestamp is not None,
         "region": current_region.get(),
         **where_marker_is(activity),
+        **text_structure(activity),
     }
 
 
@@ -235,47 +261,102 @@ async def answer_later(reference: ConversationReference) -> None:
         record("slow", sent=False, error=type(error).__name__)
 
 
+async def targeted_call(
+    method: str, reference: ConversationReference, activity_id: str, body: dict[str, Any] | None
+) -> tuple[int, str | None]:
+    """Edits or deletes a private (targeted) message, as Vy's own call.
+
+    Teams edits and deletes a targeted message only when the call carries the flag the send uses,
+    `?isTargetedActivity=true`, and an edit carries no recipient. The Agents SDK's own
+    `update_activity` and `delete_activity` add no flag (1.10.0 and 1.11.0), so Vy makes these two
+    calls itself, as Microsoft's Teams SDK does. Nothing here is particular to socket mode.
+    Returns the status and, for an error, the code in its body (Teams' own, no content).
+    """
+    service_url = reference.service_url or ""
+    if not reply_host_ok(service_url):
+        raise ValueError("reply host not allowed")
+    provider = connections.get_default_connection()
+    token = await provider.get_access_token(BOT_FRAMEWORK, [f"{BOT_FRAMEWORK}/.default"])
+    conversation_id = reference.conversation.id if reference.conversation else ""
+    url = f"{service_url.rstrip('/')}/v3/conversations/{conversation_id}/activities/{activity_id}"
+    async with httpx2.AsyncClient(
+        timeout=SEND_SECONDS, verify=certifi.where(), trust_env=False
+    ) as client:
+        answer = await client.request(
+            method,
+            url,
+            params={"isTargetedActivity": "true"},
+            headers={"Authorization": f"Bearer {token}"},
+            json=body,
+        )
+    code = None
+    if answer.status_code >= 400:
+        with contextlib.suppress(ValueError, AttributeError):
+            code = (answer.json().get("error") or {}).get("code")
+    return answer.status_code, code
+
+
 async def edit_later(
     reference: ConversationReference, placeholder_id: str | None, recipient: ChannelAccount
 ) -> None:
     """The plan's private delivery: replace a private placeholder with the answer.
 
-    The SDK sends the edit as a plain PUT, with no sign that the message is targeted. If Teams
-    refuses it, the plan's fallback runs: a second private message, and the placeholder deleted.
+    The edit goes through `targeted_call`, with no recipient in the body. If Teams refuses it,
+    the plan's fallback runs: the answer as a second private message, and the placeholder deleted.
     """
     await asyncio.sleep(EDIT_SECONDS)
     text = f"Done after {EDIT_SECONDS} s (only you can see this)."
+    if not placeholder_id:
+        record("edit", updated=False, reason="the send returned no ID")
+        return
+    started = time.monotonic()
+    try:
+        status, code = await targeted_call(
+            "PUT", reference, placeholder_id, {"type": "message", "text": text}
+        )
+    except Exception as error:  # reported, not raised: nothing awaits this task
+        record("edit", updated=False, error=type(error).__name__)
+        return
+    updated = status in (200, 201, 202)
+    record(
+        "edit",
+        updated=updated,
+        status=status,
+        code=code,
+        seconds=round(time.monotonic() - started, 2),
+    )
+    if updated:
+        return
 
-    async def replace(context: TurnContext) -> None:
-        update = Activity(type=ActivityTypes.message, id=placeholder_id, text=text)
-        update.with_targeted_recipient(recipient)
-        started = time.monotonic()
-        try:
-            await context.update_activity(update)
-            record("edit", updated=True, seconds=round(time.monotonic() - started, 2))
-            return
-        except Exception as error:
-            status = getattr(error, "status", None) or getattr(error, "status_code", None)
-            record("edit", updated=False, error=type(error).__name__, status=status)
+    async def send_answer(context: TurnContext) -> None:
         answer = Activity(type=ActivityTypes.message, text=text)
         answer.with_targeted_recipient(recipient)
         await context.send_activity(answer)
-        deleted = True
-        try:
-            await context.delete_activity(placeholder_id or "")
-        except Exception as error:
-            deleted = False
-            record("edit fallback", deleted=False, error=type(error).__name__)
-        if deleted:
-            record("edit fallback", sent=True, deleted=True)
 
     try:
         async with asyncio.timeout(2 * SEND_SECONDS):
             await host.adapter.continue_conversation(
-                APP_ID, reference.get_continuation_activity(), replace
+                APP_ID, reference.get_continuation_activity(), send_answer
             )
+        status, code = await targeted_call("DELETE", reference, placeholder_id, None)
+        record(
+            "edit fallback", sent=True, deleted=status in (200, 202, 204), status=status, code=code
+        )
+    except Exception as error:
+        record("edit fallback", error=type(error).__name__)
+
+
+async def remove_later(reference: ConversationReference, message_id: str | None) -> None:
+    """Deletes a private message on its own, to test the delete apart from the edit."""
+    await asyncio.sleep(EDIT_SECONDS)
+    if not message_id:
+        record("remove", deleted=False, reason="the send returned no ID")
+        return
+    try:
+        status, code = await targeted_call("DELETE", reference, message_id, None)
+        record("remove", deleted=status in (200, 202, 204), status=status, code=code)
     except Exception as error:  # reported, not raised: nothing awaits this task
-        record("edit", updated=False, error=type(error).__name__)
+        record("remove", deleted=False, error=type(error).__name__)
 
 
 def reply_host_ok(service_url: str) -> bool:
@@ -330,19 +411,23 @@ async def on_message(context: TurnContext) -> None:
                 task = asyncio.create_task(answer_later(activity.get_conversation_reference()))
                 background.add(task)
                 task.add_done_callback(background.discard)
-            elif command == "edit":
-                placeholder = Activity(
-                    type=ActivityTypes.message, text="Working on it… (only you can see this)"
+            elif command in {"edit", "remove"}:
+                words_ = "Working on it…" if command == "edit" else "This will be deleted in 5 s."
+                private = Activity(
+                    type=ActivityTypes.message, text=f"{words_} (only you can see this)"
                 )
-                placeholder.with_targeted_recipient(activity.from_property)
-                sent = await context.send_activity(placeholder)
-                task = asyncio.create_task(
-                    edit_later(
-                        activity.get_conversation_reference(),
-                        sent.id if sent else None,
-                        activity.from_property,
-                    )
+                private.with_targeted_recipient(activity.from_property)
+                sent = await context.send_activity(private)
+                sent_id = sent.id if sent else None
+                # Whether the private send returned an ID: with none there is nothing to edit.
+                record("private sent", command=command, has_id=bool(sent_id))
+                reference = activity.get_conversation_reference()
+                later = (
+                    edit_later(reference, sent_id, activity.from_property)
+                    if command == "edit"
+                    else remove_later(reference, sent_id)
                 )
+                task = asyncio.create_task(later)
                 background.add(task)
                 task.add_done_callback(background.discard)
             elif command == "read":
@@ -350,8 +435,10 @@ async def on_message(context: TurnContext) -> None:
                     answer = await read_chat(conversation.id)
                 await context.send_activity(answer)
             else:
-                await context.send_activity("I'm a test bot. Try: ping, private, slow, edit, read.")
-        known = {"ping", "private", "slow", "edit", "read"}
+                await context.send_activity(
+                    "I'm a test bot. Try: ping, private, slow, edit, remove, read."
+                )
+        known = {"ping", "private", "slow", "edit", "remove", "read"}
         # From the command's start to its reply sent: where the time before a reply goes.
         record(
             "replied",
