@@ -20,6 +20,7 @@ import logging
 import os
 import signal
 import socket
+import time
 import warnings
 from datetime import UTC, datetime
 from pathlib import Path
@@ -28,6 +29,7 @@ from urllib.parse import quote, urlsplit
 warnings.filterwarnings("ignore")
 
 import httpx2  # noqa: E402
+import msal  # noqa: E402
 from microsoft_teams.api import MessageActivity, MessageActivityInput  # noqa: E402
 from microsoft_teams.apps import ActivityContext, App  # noqa: E402
 from preflight import network_ok  # noqa: E402
@@ -51,6 +53,30 @@ HTTPConnection.default_socket_options += [
     (socket.IPPROTO_TCP, socket.TCP_USER_TIMEOUT, 20_000),
 ]
 
+
+_acquire_token_for_client = msal.ConfidentialClientApplication.acquire_token_for_client
+
+
+def _logged_acquire_token_for_client(
+    self: msal.ConfidentialClientApplication, scopes: list[str], *args: object, **kwargs: object
+) -> dict[str, object]:
+    """Logs each access token fetched from the sign-in service, not those served from the cache."""
+    started = time.monotonic()
+    result = _acquire_token_for_client(self, scopes, *args, **kwargs)
+    if result.get("token_source") != "cache":
+        record(
+            "token",
+            service=urlsplit(scopes[0]).hostname,
+            fetched="access_token" in result,
+            seconds=round(time.monotonic() - started, 2),
+            expires_in=result.get("expires_in"),
+            error=result.get("error"),
+        )
+    return result
+
+
+# The SDK fetches its tokens through MSAL, and logs nothing about them.
+msal.ConfidentialClientApplication.acquire_token_for_client = _logged_acquire_token_for_client
 app = App(socket_mode=True)
 allowed = {item.strip() for item in os.getenv("TEST_CONVERSATIONS", "").split(",") if item.strip()}
 seen: set[str] = set()

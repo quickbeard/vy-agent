@@ -1,6 +1,6 @@
 # Research note: Teams socket mode
 
-**Status:** draft after stage 1, 17 December 2026. It answers the questions in [PLAN.md §6](../../PLAN.md#6-socket-mode-spike-timeboxed).
+**Status:** draft after stage 1, 17 December 2026, with an overnight run on 18 December. It answers the questions in [PLAN.md §6](../../PLAN.md#6-socket-mode-spike-timeboxed).
 
 **Recommendation: continue to stage 2.** Both stage 1 questions pass: a bot inside a private cluster, with no inbound access, receives group-chat messages and answers them. This is not yet the project's go, which also needs the Agents SDK host, an orderly rollout that loses no message, and load figures.
 
@@ -16,7 +16,7 @@ Microsoft's unmodified Teams SDK for Python (`microsoft-teams-apps` 2.2.2) ran a
 | 2 | Group-chat mentions delivered, RSC honoured? | **Yes.** RSC also lets the bot read the chat's messages and members through Graph |
 | 3 | One registration for socket mode and HTTPS? Install from the organization's catalog? | **Catalog: yes.** Mixing the two modes: not tested |
 | 4 | Does the Agents SDK reply path work? | **Not tested; stage 2.** With the Teams SDK, public replies, private (targeted) replies and an answer sent 30 s later all work |
-| 5 | Reconnects: is anything lost? | **Partly.** The SDK renews its sockets about every 9 minutes; three renewals passed with no drop reported, and a message sent during one arrived. Rollouts, two replicas, network drops and 429s: not tested |
+| 5 | Reconnects: is anything lost? | **Partly.** The SDK renews its sockets about every 9 minutes; and a message sent during one arrived. Overnight, in 14.7 hours without a restart: 294 renewals, each on time, and two unplanned drops in one region, each reconnected within 3 s. Its access tokens last one hour, and it kept renewing for hours after the first one expired, so fetching new tokens works. Whether a message sent during a drop is lost: not tested, as none was sent. Rollouts, two replicas and 429s: not tested |
 | 6 | What hardening is needed? | See the findings below |
 | 7 | Teams single sign-on? | Not tested |
 | 8 | Delay and load? | **Delay only:** 0.2 to 0.6 s from Teams to the bot, median 0.3 s (Teams' clock against the pod's). Replies and placeholders were sent 1.0 to 1.5 s after arrival, within the 3 s target. Load: not tested |
@@ -33,7 +33,7 @@ Microsoft's unmodified Teams SDK for Python (`microsoft-teams-apps` 2.2.2) ran a
 
 - The Agents SDK host receives the same messages, and its reply path works (question 4).
 - A rolling restart with two replicas loses no message (question 5). With one replica, every restart leaves a gap of several seconds.
-- The bot stays connected for several hours, past its token's expiry.
+- Whether a message sent while a socket is down is lost, or delivered again (question 5).
 - The delay and the reply deadline under load, with the message rate reached (question 8).
 - A region that fails to connect, a network drop, and a 429 (question 5).
 - Whether one registration can serve HTTPS channels too (question 3), and single sign-on (question 7), if still needed.
