@@ -11,7 +11,7 @@ _Last updated: <date>_
 | Is a filtered inbound endpoint allowed? | | | |
 | If socket mode: do the infrastructure and security teams accept running a Microsoft preview in production, for Vy's whole audience? | | | |
 | If socket mode: is it enabled for the tenant (a new bot connects without a 403), and is the tenant's expected message rate within the numbers the spike published? | | | |
-| If socket mode: is traffic to the sign-in host, `*.botapi.skype.com` and `*.service.signalr.net` exempt from blocking and from TLS inspection? | | | |
+| Is traffic to Microsoft's sign-in host, the Bot Connector, Graph and, in socket mode, `*.botapi.skype.com` and `*.service.signalr.net` exempt from TLS inspection, and the socket hosts from blocking? | | | |
 | Does the network enforce the outbound allowlist by host name (a network plugin with host-name policies, or an egress proxy that allows by server name without decrypting), or only by address? | | | |
 | Is an Azure receiver with a queue or relay (Option B) acceptable, and under what conditions (subscription, region, retention)? | | | |
 | Which LLM provider receives content, which models, and what is it approved for? | | | |
