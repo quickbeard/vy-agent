@@ -1,7 +1,7 @@
 """Spike question 5 and 8's sender: posts numbered messages to a test chat as a test user.
 
 A person can't type fast enough for the loss test (research note, stage 2), so this script sends
-for them, through Microsoft Graph, as a test user who signs in once with a code in the browser.
+for them, through Microsoft Graph, as a test user who signs in once in the browser.
 It sends made-up numbers only, and only to a chat listed in TEST_CONVERSATIONS.
 
     uv run send_messages.py --count 300 --interval 0.5
@@ -60,11 +60,17 @@ def sign_in(tenant_id: str, client_id: str) -> str:
         http_client=session,
         token_cache=None,
     )
-    flow = app.initiate_device_flow(scopes=SCOPES)
-    if "user_code" not in flow:
-        raise SystemExit(f"Sign-in could not start: {flow.get('error_description', flow)}")
-    print(flow["message"], flush=True)
-    result = app.acquire_token_by_device_flow(flow) or {}
+    # The ordinary browser sign-in (authorization code with PKCE): MSAL opens the browser and
+    # takes the answer on http://localhost. Not the device-code flow, which many tenants block.
+    result = (
+        app.acquire_token_interactive(
+            scopes=SCOPES,
+            prompt="select_account",
+            timeout=300,
+            on_before_launching_ui=lambda **_: print("Opening the browser to sign in…", flush=True),
+        )
+        or {}
+    )
     if "access_token" not in result:
         raise SystemExit(
             f"Sign-in failed: {result.get('error')}: {result.get('error_description')}"

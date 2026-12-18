@@ -35,12 +35,13 @@ class FakeApp:
         assert getattr(http_client, "trust_env", True) is False, http_client
         assert getattr(http_client, "verify", None) == certifi.where(), http_client
 
-    def initiate_device_flow(self, *, scopes: list[str]) -> dict[str, object]:
+    def acquire_token_interactive(self, *, scopes: list[str], **_: object) -> dict[str, object]:
+        # The browser sign-in, never the device-code flow (which a tenant may block).
         assert scopes == ["https://graph.microsoft.com/ChatMessage.Send"], scopes
-        return {"user_code": "ABC", "message": "Sign in with the code ABC."}
-
-    def acquire_token_by_device_flow(self, _flow: object) -> dict[str, object]:
         return {"access_token": "fake-token"}
+
+    def initiate_device_flow(self, **_: object) -> None:
+        raise AssertionError("the device-code flow was used")
 
 
 def fake_send(_: httpx2.Client, request: httpx2.Request, **__: object) -> httpx2.Response:
