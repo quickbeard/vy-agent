@@ -68,11 +68,11 @@ people and systems Vy does not control, and some will be written to manipulate i
   change.
 - A request in plain language MUST be interpreted by the model only into one of a fixed set of
   intents and its arguments, or into "none of these". The interpreter MUST see only the
-  requester's own message to Vy, as delimited data, never other content. Code MUST validate the
-  arguments; a person MUST be identified by a mention in the message, never by a name the model
-  produced. Whether the person may do what the intent asks MUST be decided by code, never by
-  the model, and a command and the plain-language request for the same thing MUST reach the
-  same handler.
+  requester's own messages to Vy, as delimited data, never other content. Code MUST validate
+  the arguments; a person MUST be identified by a mention in the message, or as the requester
+  by the sender's ID, never by a name the model produced. Whether the person may do what the
+  intent asks MUST be decided by code, never by the model, and a command and the plain-language
+  request for the same thing MUST reach the same handler.
 - An interpreted request that would post to a conversation, show content to anyone but the
   requester, or change stored state other than the requester's own preferences MUST be
   confirmed by the requester before Vy acts. A command needs no confirmation.

@@ -41,14 +41,14 @@ A task that says `(FR-006, R7)` implements that requirement following that resea
 
 ## Before every pull request: recreate the feature branch
 
-Pull requests are squash-merged and the branch is deleted on merge. That means **after every merge, the feature branch you were on no longer exists**, and the next pull request must not start on `main` or on a stale local branch. Before the design pull request and before each implementation phase, run:
+Feature branches are squash-merged into `dev` and deleted on merge; `dev` goes into `main` by a merge commit, never a squash, so that `main` stays an ancestor of `dev`. That means **after every merge, the feature branch you were on no longer exists**, and the next pull request must not start on `dev` or on a stale local branch. Before the design pull request and before each implementation phase, run:
 
 ```bash
-git switch main && git pull
+git switch dev && git pull
 git switch -c 004-chat-summary
 ```
 
-Skipping this is the most common mistake. The symptoms: a step writes files on `main`, a push is rejected because the remote branch is gone, or a PR shows commits from an earlier pull request that was already merged. If `git status` does not show a clean tree on a branch that was just created from the latest `main`, stop and fix that first.
+Skipping this is the most common mistake. The symptoms: a step writes files on `dev`, a push is rejected because the remote branch is gone, or a PR shows commits from an earlier pull request that was already merged. If `git status` does not show a clean tree on a branch that was just created from the latest `dev`, stop and fix that first.
 
 The spec pull request is the one exception: the specify step's git hook creates the branch for you.
 
@@ -89,7 +89,7 @@ Review `spec.md`, then commit and open the PR:
 
 ```bash
 git add specs && git commit -m "docs: add chat summary spec (004)"
-git push -u origin 004-chat-summary && gh pr create --base main
+git push -u origin 004-chat-summary && gh pr create --base dev
 ```
 
 Merge it. **Recreate the branch** before pull request 2.
