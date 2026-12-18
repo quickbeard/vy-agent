@@ -398,7 +398,7 @@ This adds `.specify/` (templates, scripts, constitution) and Claude Code skills 
 
 A spike doesn't need the full loop: a one-page research note is enough (§6).
 
-The full routine (branch recreation after each squash merge, commit messages, quality gates, and a worked example) is in the README's [Spec Kit workflow](README.md#spec-kit-workflow) section, the backbone every feature follows.
+The full routine (branch recreation after each squash merge, commit messages, quality gates, and a worked example) is in [docs/spec-kit-workflow.md](docs/spec-kit-workflow.md), the backbone every feature follows.
 
 **Feature backlog** (spec order):
 
