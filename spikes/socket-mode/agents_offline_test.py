@@ -10,6 +10,7 @@ import os
 import tempfile
 from datetime import UTC, datetime
 from pathlib import Path
+from urllib.parse import urlsplit
 
 os.environ |= {
     "CLIENT_ID": "00000000-0000-0000-0000-00000000000a",
@@ -73,10 +74,21 @@ async def fake_token(*_: object, **__: object) -> str:
 async def fake_send(
     _: httpx2.AsyncClient, request: httpx2.Request, **__: object
 ) -> httpx2.Response:
-    graph_calls.append(str(request.url))
-    return httpx2.Response(
-        200, json={"value": [{"id": "1"}, {"visibleHistoryStartDateTime": "x"}]}, request=request
-    )
+    url = str(request.url)
+    if "graph.microsoft.com" in url:
+        graph_calls.append(url)
+        return httpx2.Response(
+            200,
+            json={"value": [{"id": "1"}, {"visibleHistoryStartDateTime": "x"}]},
+            request=request,
+        )
+    # Vy's own edit or delete of a private message, made to the reply service's address.
+    parts = urlsplit(url)
+    body = json.loads(request.content) if request.content else {}
+    replies.append((request.method, f"{parts.path}?{parts.query}", body))
+    if refuse_edits and request.method == "PUT":
+        return httpx2.Response(400, json={"error": {"code": "BadArgument"}}, request=request)
+    return httpx2.Response(200, json={"id": "changed"}, request=request)
 
 
 def envelope(number: int, payload: dict[str, object]) -> SocketActivityEnvelope:
@@ -262,13 +274,23 @@ async def main() -> None:
     await deliver(message(14, "edit", service))
     await asyncio.sleep(0.3)
     assert [reply[0] for reply in replies] == ["POST", "PUT"], replies
-    assert "isTargetedActivity=true" in replies[0][1] and replies[1][1].endswith("/sent-1"), replies
+    assert "isTargetedActivity=true" in replies[0][1], replies
+    # The edit: the targeted flag, the placeholder's ID, and no recipient in the body.
+    assert replies[1][1].endswith("/activities/sent-1?isTargetedActivity=true"), replies
+    assert "recipient" not in replies[1][2] and replies[1][2]["text"].startswith("Done"), replies
     refuse_edits = True
     await deliver(message(15, "edit", service))
     await asyncio.sleep(0.3)
     assert [reply[0] for reply in replies] == ["POST", "PUT", "POST", "DELETE"], replies
-    assert "isTargetedActivity=true" in replies[2][1] and replies[3][1].endswith("/sent-1"), replies
+    assert "isTargetedActivity=true" in replies[2][1], replies
+    assert replies[3][1].endswith("/activities/sent-1?isTargetedActivity=true"), replies
     refuse_edits = False
+
+    # A private message deleted on its own, with the targeted flag.
+    await deliver(message(16, "remove", service))
+    await asyncio.sleep(0.3)
+    assert [reply[0] for reply in replies] == ["POST", "DELETE"], replies
+    assert replies[1][1].endswith("/activities/sent-1?isTargetedActivity=true"), replies
 
     log = bot.RESULTS.read_text()
     rows = [json.loads(line) for line in log.splitlines()]
@@ -300,6 +322,14 @@ async def main() -> None:
         ("edit", False, None),
         ("edit fallback", None, True),
     ], edits
+    assert edits[1]["status"] == 400 and edits[1]["code"] == "BadArgument", edits
+    removed = next(row for row in rows if row["event"] == "remove")
+    assert removed["deleted"] is True and removed["status"] == 200, removed
+    sends = [row for row in rows if row["event"] == "private sent"]
+    assert [row["has_id"] for row in sends] == [True, True, True], sends
+    ping = next(row for row in rows if row["event"] == "message" and row["id"] == "1")
+    assert (ping["mention_at"], ping["word_at"], ping["word_is_tag"]) == (0, 13, False), ping
+    assert ping["text_tags"] == "at", ping
     for secret in (
         "marker-text",
         "Tester",
