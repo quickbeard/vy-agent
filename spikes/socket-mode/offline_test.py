@@ -4,6 +4,7 @@ uv run offline_test.py
 """
 
 import asyncio
+import json
 import os
 import tempfile
 from datetime import UTC, datetime
@@ -77,6 +78,30 @@ def message(
     )
 
 
+def event(number: int, kind: str, conversation: str, **fields: object) -> SocketActivityEnvelope:
+    me = {"id": f"28:{os.environ['CLIENT_ID']}", "name": "bot"}
+    return SocketActivityEnvelope(
+        envelope_id=str(number),
+        type="activity",
+        ack_required=True,
+        payload={
+            "type": kind,
+            "id": str(number),
+            "channelId": "msteams",
+            "serviceUrl": "https://smba.trafficmanager.net/apac/",
+            "from": {"id": "29:user", "name": "Tester"},
+            "recipient": me,
+            "conversation": {
+                "id": conversation,
+                "conversationType": "personal",
+                "tenantId": "tenant-a",
+            },
+            "channelData": {"tenant": {"id": "tenant-a"}},
+            **fields,
+        },
+    )
+
+
 async def deliver(envelope: SocketActivityEnvelope) -> list[tuple[str, str, str]]:
     calls.clear()
     assert bot.app.socket_mode is not None
@@ -114,8 +139,44 @@ async def main() -> None:
     assert await deliver(message(8, "ping", service="https://evil.example.com/")) == [], (
         "sent a token to an unknown host"
     )
+    quoted = message(9, "ping")
+    quoted.payload["text"] = (
+        '<blockquote itemtype="http://schema.skype.com/Reply">quoted-marker</blockquote>'
+        "<at>bot</at> ping"
+    )
+    quoted.payload["entities"] += [
+        {"type": "clientInfo", "locale": "vi-VN", "timezone": "Asia/Saigon"},
+        {
+            "type": "quotedReply",
+            "quotedReply": {
+                "messageId": "8",
+                "senderName": "Quoted Person",
+                "preview": "quoted-marker",
+            },
+        },
+    ]
+    quoted.payload["attachments"] = [{"contentType": "text/html", "content": "quoted-marker"}]
+    await deliver(quoted)
+    await deliver(event(10, "installationUpdate", "a:personal", action="add"))
+    await deliver(
+        event(11, "conversationUpdate", "19:listed@thread.v2", membersAdded=[{"id": "29:user"}])
+    )
+
     log = bot.RESULTS.read_text()
-    assert "marker-text" not in log and "Tester" not in log, "content or a name was logged"
+    rows = [json.loads(line) for line in log.splitlines()]
+    shaped = next(row for row in rows if row["event"] == "message" and row["id"] == "9")
+    assert shaped["entities"] == "clientInfo,mention,quotedReply" and shaped["mentions"] == 1, (
+        shaped
+    )
+    assert shaped["attachments"] == "text/html" and shaped["blockquote"] is True, shaped
+    assert shaped["time_zone"] is True and shaped["local_time"] is False, shaped
+    assert {"event": "install", "action": "add", "kind": "personal"}.items() <= next(
+        row for row in rows if row["event"] == "install"
+    ).items()
+    members = next(row for row in rows if row["event"] == "members")
+    assert members["added"] == 1 and members["bot_added"] is False, members
+    for secret in ("marker-text", "Tester", "quoted-marker", "Quoted Person", "Asia/Saigon"):
+        assert secret not in log, f"content, a name or a time zone was logged: {secret}"
     print("All checks passed.")
 
 
