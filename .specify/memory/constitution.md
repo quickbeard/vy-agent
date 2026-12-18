@@ -9,6 +9,9 @@ Vy reads people's conversations, so access and disclosure are the first design c
 - Content read from a conversation MUST be disclosed only to that conversation's current
   members and to an LLM provider permitted by the rule below. A feature that would disclose it
   to anyone else MUST amend this constitution first.
+- A person's own preferences (the name Vy calls them and their form of address, listed under
+  Principle IV) are the one exception: Vy MAY use them wherever it addresses that person, in
+  any conversation, once it has told them so when they set them.
 - A summary MUST NOT reveal content that any of its recipients cannot see. In Teams chats,
   this means the summary window MUST start no earlier than the latest
   `visibleHistoryStartDateTime` among its recipients: the requester alone for a summary
@@ -58,16 +61,26 @@ people and systems Vy does not control, and some will be written to manipulate i
 - Model output MUST be rendered as plain text with links defanged and MUST be labelled as
   AI-generated. Vy MUST NOT turn model output into @mentions, live links, cards or other
   active content.
-- The summary evaluation set MUST include prompt-injection cases. A change to the prompt, or
-  to the production model or provider, MUST pass them before it is deployed. Its author MUST
-  record the result: in the pull request for a code change, and beside the provider's entry in
-  the deployment's record for a configuration change.
+- The evaluation set of every prompt MUST include prompt-injection cases, in each language Vy
+  answers in. A change to a prompt, or to the production model or provider, MUST pass them
+  before it is deployed. Its author MUST record the result: in the pull request for a code
+  change, and beside the provider's entry in the deployment's record for a configuration
+  change.
+- A request in plain language MUST be interpreted by the model only into one of a fixed set of
+  intents and its arguments, which code MUST validate. Whether the person may do what the
+  intent asks MUST be decided by code, never by the model, and a command and the plain-language
+  request for the same thing MUST reach the same handler.
+- A preference a person types, such as the name Vy calls them, is untrusted input like a
+  message. A tone or a language MUST be chosen from a fixed list, never taken as free text into
+  a prompt.
 - A feature that gives the model tools, retrieval or a question-and-answer surface MUST
   confirm in its plan that these rules still hold, or amend this constitution first, before
   it is built.
 
 Rationale: while Vy only posts text, the damage is limited to what it posts, a misleading
 summary or a malicious link in Vy's voice. Tools would widen it, so they reopen the question.
+Interpreting a request is a choice among intents that code then checks, so a manipulated
+request can at most ask for something its author could have asked for anyway.
 
 ### III. Channel- and Provider-Agnostic Core
 
@@ -89,6 +102,13 @@ touching the summarizer.
   log. Content is held in memory only while a request is handled.
 - Shared state MUST be metadata only (IDs, counters, locks, in-flight records), and every
   record MUST expire.
+- Preferences are the one other thing Vy stores: for a person, the name Vy calls them, their
+  form of address, language and tone; for a conversation, its language and tone. Each is a
+  field from this list, set only at a person's request and never inferred from conversations,
+  and need not expire. A person MUST be able to see, change and delete their own preferences;
+  deleting them, or removing Vy from their personal apps, MUST remove every record keyed to
+  that person, and a conversation's preferences MUST be removed when Vy is removed from it. A
+  new kind of preference MUST be added to this list by amendment.
 - LLM calls MUST be stateless: Vy MUST NOT ask a provider to store a conversation or to
   continue one from server-side state. Caching of prompt content at a provider counts as
   storage unless that provider's approval covers it.
@@ -101,7 +121,8 @@ touching the summarizer.
 
 Rationale: content that Vy never stores cannot leak from Vy's stores; what a provider retains
 is governed by its approval under Principle I. Metadata is enough to share guard rails across
-instances and to recover a request a lost instance was handling.
+instances and to recover a request a lost instance was handling. Preferences are chosen by
+people, not read from their conversations, and each person can remove their own.
 
 ### V. Automated Quality Gates
 
@@ -130,9 +151,9 @@ here: insecure calls, stalled event loops, leaked secrets and vulnerable depende
 
 - Every request MUST be traceable by its IDs, its latency, its token counts and its outcome.
 - Logs, traces, metrics and error reports MUST NOT contain message content, prompts, model
-  output, secrets, or names, email addresses and other personal details. People and chats
-  appear only as opaque IDs. Free text a user writes as feedback MUST NOT be written to
-  telemetry.
+  output, secrets, names, email addresses, a person's preferences or other personal details.
+  People and chats appear only as opaque IDs. Free text a user writes as feedback MUST NOT be
+  written to telemetry.
 - A canary test MUST push a marker string through the pipeline as message content, on a
   request that succeeds and on one that fails, and assert that it appears in no captured log,
   trace, metric or error report.
@@ -218,4 +239,4 @@ Reviewers MUST check pull requests for compliance with the principles above, and
 complexity MUST be justified in the plan. Spec Kit artifacts live under `specs/` and are
 reviewed before the code they describe.
 
-**Version**: 1.2.0 | **Ratified**: 2026-12-10 | **Last Amended**: 2026-12-11
+**Version**: 1.3.0 | **Ratified**: 2026-12-10 | **Last Amended**: 2026-12-18
