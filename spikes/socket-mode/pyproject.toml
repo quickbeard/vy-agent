@@ -11,7 +11,9 @@ exclude-newer = "7 days"   # a new release waits a week before it can be locked
 
 [tool.ruff]
 extend = "../../pyproject.toml"
+# Microsoft's files, copied unchanged (socket_mode/README.md); the rest of the spike is checked.
+extend-exclude = ["socket_mode"]
 
 [tool.ruff.lint.extend-per-file-ignores]
 "*.py" = ["T20"]               # these are command-line scripts: they report by printing
-"offline_test.py" = ["S101"]   # assert is how it checks
+"*offline_test.py" = ["S101"]  # assert is how they check

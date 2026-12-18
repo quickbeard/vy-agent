@@ -4,3 +4,10 @@
 !uv.lock
 !bot.py
 !preflight.py
+# Stage 2: the Agents SDK bot, its environment's lock and Microsoft's copied transport.
+!agents/pyproject.toml
+!agents/uv.lock
+!agents_bot.py
+!agents_host.py
+!socket_mode/*.py
+!socket_mode/LICENSE

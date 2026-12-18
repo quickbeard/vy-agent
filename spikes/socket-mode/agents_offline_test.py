@@ -1,0 +1,241 @@
+"""Runs the stage-2 bot's logic with made-up envelopes, a local stand-in for Teams' reply service,
+and faked tokens and Graph calls. Nothing leaves the machine.
+
+uv run --project agents agents_offline_test.py
+"""
+
+import asyncio
+import json
+import os
+import tempfile
+from datetime import UTC, datetime
+from pathlib import Path
+
+os.environ |= {
+    "CLIENT_ID": "00000000-0000-0000-0000-00000000000a",
+    "CLIENT_SECRET": "not-a-secret",
+    "TENANT_ID": "tenant-a",
+    "TEST_CONVERSATIONS": "19:listed@thread.v2",
+}
+
+import agents_bot as bot
+import httpx2
+from aiohttp import web
+from microsoft_agents.authentication.msal import MsalAuth
+from socket_mode.types import SocketActivityEnvelope
+
+bot.RESULTS = Path(tempfile.mkdtemp()) / "events.jsonl"
+bot.SLOW_SECONDS = 0
+replies: list[tuple[str, str, dict[str, object]]] = []
+graph_calls: list[str] = []
+
+
+class LocalOnly:
+    """Stands in for the SDK's host validator, which accepts only HTTPS: allows the local server."""
+
+    enabled = True
+
+    def __init__(self, prefix: str) -> None:
+        self.prefix = prefix
+
+    def is_allowed(self, url: str) -> bool:
+        return url.startswith(self.prefix)
+
+
+async def reply_service(request: web.Request) -> web.Response:
+    replies.append((request.method, request.path_qs, await request.json()))
+    return web.json_response({"id": f"sent-{len(replies)}"})
+
+
+async def fake_token(*_: object, **__: object) -> str:
+    return "fake-token"
+
+
+async def fake_send(
+    _: httpx2.AsyncClient, request: httpx2.Request, **__: object
+) -> httpx2.Response:
+    graph_calls.append(str(request.url))
+    return httpx2.Response(
+        200, json={"value": [{"id": "1"}, {"visibleHistoryStartDateTime": "x"}]}, request=request
+    )
+
+
+def envelope(number: int, payload: dict[str, object]) -> SocketActivityEnvelope:
+    return SocketActivityEnvelope(
+        envelope_id=str(number),
+        type="activity",
+        ack_required=True,
+        deadline_ms=25_000,
+        payload=payload,
+    )
+
+
+def message(
+    number: int,
+    text: str,
+    service: str,
+    *,
+    mention: bool = True,
+    chat: str = "19:listed@thread.v2",
+    tenant: str = "tenant-a",
+) -> SocketActivityEnvelope:
+    me = {"id": f"28:{os.environ['CLIENT_ID']}", "name": "bot"}
+    entities = [{"type": "mention", "text": "<at>bot</at>", "mentioned": me}] if mention else []
+    return envelope(
+        number,
+        {
+            "type": "message",
+            "id": str(number),
+            "timestamp": datetime.now(UTC).isoformat(),
+            "channelId": "msteams",
+            "serviceUrl": service,
+            "text": f"<at>bot</at> {text}" if mention else text,
+            "entities": entities,
+            "from": {"id": "29:user", "name": "Tester"},
+            "recipient": me,
+            "conversation": {
+                "id": chat,
+                "conversationType": "groupChat",
+                "tenantId": tenant,
+                "isGroup": True,
+            },
+            "channelData": {"tenant": {"id": tenant}},
+        },
+    )
+
+
+async def deliver(
+    item: SocketActivityEnvelope, status: int = 200
+) -> list[tuple[str, str, dict[str, object]]]:
+    replies.clear()
+    frame = await bot.host.handle_envelope(item)
+    await asyncio.sleep(0.1)
+    assert frame is not None and frame.status == status, frame
+    return list(replies)
+
+
+async def main() -> None:
+    server = web.Application()
+    server.router.add_route("*", "/{tail:.*}", reply_service)
+    runner = web.AppRunner(server)
+    await runner.setup()
+    site = web.TCPSite(runner, "127.0.0.1", 0)
+    await site.start()
+    port = runner.addresses[0][1]
+    service = f"http://127.0.0.1:{port}/apac/"
+
+    MsalAuth.get_access_token = fake_token  # type: ignore[method-assign]
+    httpx2.AsyncClient.send = fake_send  # type: ignore[method-assign]
+    bot.REPLY_SCHEME, bot.REPLY_HOSTS = "http", {"127.0.0.1"}
+    bot.host.adapter._host_validator = LocalOnly(service)  # type: ignore[assignment]
+
+    sent = await deliver(message(1, "ping", service))
+    assert len(sent) == 1 and sent[0][2]["text"] == "pong", sent
+    assert "/v3/conversations/" in sent[0][1] and "isTargetedActivity" not in sent[0][1], sent
+    assert await deliver(message(1, "ping", service)) == [], "a duplicate was answered"
+
+    sent = await deliver(message(2, "private", service))
+    assert len(sent) == 1 and "isTargetedActivity=true" in sent[0][1], sent
+    assert sent[0][2]["text"] == "Only you can see this.", sent
+
+    sent = await deliver(message(3, "slow", service))
+    await asyncio.sleep(0.3)
+    texts = [reply[2].get("text") for reply in replies]
+    assert texts == ["Working on it…", "Done after 0 s."], texts
+
+    sent = await deliver(message(4, "read", service))
+    assert len(graph_calls) == 2 and "HTTP 200, 2 read" in str(sent[0][2]["text"]), (
+        graph_calls,
+        sent,
+    )
+
+    assert await deliver(message(5, "marker-text", service, mention=False)) == [], (
+        "answered without a mention"
+    )
+    assert await deliver(message(6, "ping", service, chat="19:other@thread.v2")) == [], (
+        "answered in an unlisted chat"
+    )
+    assert await deliver(message(7, "ping", service, tenant="tenant-b")) == [], (
+        "answered another tenant"
+    )
+    assert await deliver(message(8, "ping", "https://evil.example.com/"), status=403) == [], (
+        "a token could go to an unknown host"
+    )
+
+    quoted = message(9, "ping", service)
+    assert isinstance(quoted.payload, dict)
+    quoted.payload["entities"] += [
+        {"type": "clientInfo", "locale": "vi-VN", "timezone": "Asia/Saigon"},
+        {
+            "type": "quotedReply",
+            "quotedReply": {
+                "messageId": "8",
+                "senderName": "Quoted Person",
+                "preview": "quoted-marker",
+            },
+        },
+    ]
+    quoted.payload["attachments"] = [{"contentType": "text/html", "content": "quoted-marker"}]
+    await deliver(quoted)
+
+    base = {
+        "channelId": "msteams",
+        "serviceUrl": service,
+        "from": {"id": "29:user", "name": "Tester"},
+    }
+    me = {"id": f"28:{os.environ['CLIENT_ID']}"}
+    personal = {"id": "a:personal", "conversationType": "personal", "tenantId": "tenant-a"}
+    await deliver(
+        envelope(
+            10,
+            {
+                **base,
+                "type": "installationUpdate",
+                "id": "10",
+                "action": "add",
+                "recipient": me,
+                "conversation": personal,
+            },
+        )
+    )
+    group = {"id": "19:listed@thread.v2", "conversationType": "groupChat", "tenantId": "tenant-a"}
+    await deliver(
+        envelope(
+            11,
+            {
+                **base,
+                "type": "conversationUpdate",
+                "id": "11",
+                "recipient": me,
+                "conversation": group,
+                "membersAdded": [me],
+            },
+        )
+    )
+
+    log = bot.RESULTS.read_text()
+    rows = [json.loads(line) for line in log.splitlines()]
+    shaped = next(row for row in rows if row["event"] == "message" and row["id"] == "9")
+    assert shaped["entities"] == "clientInfo,mention,quotedReply" and shaped["mentions"] == 1, (
+        shaped
+    )
+    assert shaped["attachments"] == "text/html" and shaped["time_zone"] is True, shaped
+    assert {"action": "add", "kind": "personal"}.items() <= next(
+        row for row in rows if row["event"] == "install"
+    ).items()
+    members = next(row for row in rows if row["event"] == "members")
+    assert members["added"] == 1 and members["bot_added"] is True, members
+    for secret in (
+        "marker-text",
+        "Tester",
+        "quoted-marker",
+        "Quoted Person",
+        "Asia/Saigon",
+        "not-a-secret",
+    ):
+        assert secret not in log, f"content, a name, a time zone or a secret was logged: {secret}"
+    await runner.cleanup()
+    print("All checks passed.")
+
+
+asyncio.run(main())
