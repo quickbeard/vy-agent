@@ -15,6 +15,12 @@ In a listed chat:
     @bot private   a reply only you see
     @bot slow      a placeholder now, and the answer after 30 s, sent proactively
     @bot read      reads the chat through Graph and replies with counts only
+    @bot edit      a private placeholder now, replaced by the answer 5 s later
+
+SPIKE_MARKER, if set, is a made-up word to put in a message that someone then quotes or forwards:
+each message's log line then says whether the word is in its text, in its HTML or in a quote's
+preview, as yes or no. With the HTML's tag and attribute names, that shows where another person's
+words travel, without logging them.
 """
 
 import asyncio
@@ -26,15 +32,21 @@ import signal
 import socket
 import time
 from datetime import UTC, datetime
+from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote, urlsplit
 
 import httpx2
 import msal
-from agents_host import SocketModeHost
+from agents_host import SocketModeHost, current_region
 from dotenv import find_dotenv, load_dotenv
-from microsoft_agents.activity import Activity, ActivityTypes, ConversationReference
+from microsoft_agents.activity import (
+    Activity,
+    ActivityTypes,
+    ChannelAccount,
+    ConversationReference,
+)
 from microsoft_agents.activity.config import load_configuration_from_env
 from microsoft_agents.authentication.msal import MsalConnectionManager
 from microsoft_agents.hosting.core import TurnContext
@@ -48,6 +60,7 @@ REPLY_HOSTS = {"smba.trafficmanager.net"}
 REPLY_SCHEME = "https"
 RESULTS = Path(__file__).parent / "results" / "events.jsonl"
 SLOW_SECONDS = 30
+EDIT_SECONDS = 5
 READ_SECONDS = 20
 SEND_SECONDS = 20
 
@@ -97,6 +110,7 @@ connections = MsalConnectionManager(
     )
 )
 allowed = {item.strip() for item in os.getenv("TEST_CONVERSATIONS", "").split(",") if item.strip()}
+MARKER = os.getenv("SPIKE_MARKER", "").strip()
 seen: set[str] = set()
 background: set[asyncio.Task[None]] = set()
 
@@ -107,6 +121,49 @@ def record(event: str, **details: object) -> None:
     with RESULTS.open("a") as file:
         file.write(json.dumps(row) + "\n")
     print(" ".join(f"{key}={value}" for key, value in row.items()), flush=True)
+
+
+class _Names(HTMLParser):
+    """Collects an HTML document's tag and attribute names, never its text or values."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.names: set[str] = set()
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        self.names.add(tag)
+        self.names.update(f"@{name}" for name, _ in attrs)
+
+
+def _extra(entity: object, *keys: str) -> dict[str, object]:
+    """A field the SDK keeps as an extra on an entity, such as a quoted reply (`quoted_reply`)."""
+    extras = getattr(entity, "model_extra", None) or {}
+    value = next((extras[key] for key in keys if key in extras), None)
+    return value if isinstance(value, dict) else {}
+
+
+def where_marker_is(activity: Activity) -> dict[str, object]:
+    """Where SPIKE_MARKER appears, and the HTML's markup names: yes or no, and names only."""
+    html = [
+        attachment.content
+        for attachment in activity.attachments or []
+        if attachment.content_type == "text/html" and isinstance(attachment.content, str)
+    ]
+    names = _Names()
+    for document in html:
+        names.feed(document)
+    found: dict[str, object] = {"html_names": ",".join(sorted(names.names)[:40]) or "-"}
+    if MARKER:
+        previews = [
+            str(_extra(entity, "quoted_reply", "quotedReply").get("preview") or "")
+            for entity in activity.entities or []
+        ]
+        found |= {
+            "marker_text": MARKER in (activity.text or ""),
+            "marker_html": any(MARKER in document for document in html),
+            "marker_quote": any(MARKER in preview for preview in previews),
+        }
+    return found
 
 
 def shape(activity: Activity) -> dict[str, object]:
@@ -127,6 +184,8 @@ def shape(activity: Activity) -> dict[str, object]:
         "reply_to": activity.reply_to_id is not None,
         "time_zone": bool(client and getattr(client, "timezone", None)),
         "local_time": activity.local_timestamp is not None,
+        "region": current_region.get(),
+        **where_marker_is(activity),
     }
 
 
@@ -151,6 +210,7 @@ async def read_chat(conversation_id: str) -> str:
         messages=len(messages),
         members_status=member_status,
         members=len(members),
+        with_history=with_history,
     )
     return (
         f"Messages: HTTP {status}, {len(messages)} read. "
@@ -173,6 +233,49 @@ async def answer_later(reference: ConversationReference) -> None:
         record("slow", sent=True)
     except Exception as error:  # reported, not raised: nothing awaits this task
         record("slow", sent=False, error=type(error).__name__)
+
+
+async def edit_later(
+    reference: ConversationReference, placeholder_id: str | None, recipient: ChannelAccount
+) -> None:
+    """The plan's private delivery: replace a private placeholder with the answer.
+
+    The SDK sends the edit as a plain PUT, with no sign that the message is targeted. If Teams
+    refuses it, the plan's fallback runs: a second private message, and the placeholder deleted.
+    """
+    await asyncio.sleep(EDIT_SECONDS)
+    text = f"Done after {EDIT_SECONDS} s (only you can see this)."
+
+    async def replace(context: TurnContext) -> None:
+        update = Activity(type=ActivityTypes.message, id=placeholder_id, text=text)
+        update.with_targeted_recipient(recipient)
+        started = time.monotonic()
+        try:
+            await context.update_activity(update)
+            record("edit", updated=True, seconds=round(time.monotonic() - started, 2))
+            return
+        except Exception as error:
+            status = getattr(error, "status", None) or getattr(error, "status_code", None)
+            record("edit", updated=False, error=type(error).__name__, status=status)
+        answer = Activity(type=ActivityTypes.message, text=text)
+        answer.with_targeted_recipient(recipient)
+        await context.send_activity(answer)
+        deleted = True
+        try:
+            await context.delete_activity(placeholder_id or "")
+        except Exception as error:
+            deleted = False
+            record("edit fallback", deleted=False, error=type(error).__name__)
+        if deleted:
+            record("edit fallback", sent=True, deleted=True)
+
+    try:
+        async with asyncio.timeout(2 * SEND_SECONDS):
+            await host.adapter.continue_conversation(
+                APP_ID, reference.get_continuation_activity(), replace
+            )
+    except Exception as error:  # reported, not raised: nothing awaits this task
+        record("edit", updated=False, error=type(error).__name__)
 
 
 def reply_host_ok(service_url: str) -> bool:
@@ -213,6 +316,7 @@ async def on_message(context: TurnContext) -> None:
 
     words = (activity.remove_recipient_mention() or "").split()
     command = words[0].lower() if words else ""
+    started = time.monotonic()
     try:
         async with asyncio.timeout(SEND_SECONDS + READ_SECONDS):
             if command == "ping":
@@ -226,14 +330,33 @@ async def on_message(context: TurnContext) -> None:
                 task = asyncio.create_task(answer_later(activity.get_conversation_reference()))
                 background.add(task)
                 task.add_done_callback(background.discard)
+            elif command == "edit":
+                placeholder = Activity(
+                    type=ActivityTypes.message, text="Working on it… (only you can see this)"
+                )
+                placeholder.with_targeted_recipient(activity.from_property)
+                sent = await context.send_activity(placeholder)
+                task = asyncio.create_task(
+                    edit_later(
+                        activity.get_conversation_reference(),
+                        sent.id if sent else None,
+                        activity.from_property,
+                    )
+                )
+                background.add(task)
+                task.add_done_callback(background.discard)
             elif command == "read":
                 async with asyncio.timeout(READ_SECONDS):
                     answer = await read_chat(conversation.id)
                 await context.send_activity(answer)
             else:
-                await context.send_activity("I'm a test bot. Try: ping, private, slow, read.")
+                await context.send_activity("I'm a test bot. Try: ping, private, slow, edit, read.")
+        known = {"ping", "private", "slow", "edit", "read"}
+        # From the command's start to its reply sent: where the time before a reply goes.
         record(
-            "replied", command=command if command in {"ping", "private", "slow", "read"} else "help"
+            "replied",
+            command=command if command in known else "help",
+            seconds=round(time.monotonic() - started, 2),
         )
     except Exception as error:
         status = getattr(error, "status", None) or getattr(error, "status_code", None)
