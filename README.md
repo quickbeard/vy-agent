@@ -2,7 +2,7 @@
 
 Vy is an open-source AI assistant for Microsoft Teams. Any organization, or anyone with their own Microsoft 365 tenant, can deploy her there.
 
-Her focus is security incidents. In the group chats and channels where a team works on an incident, she summarizes the conversation, keeps track of who is doing which task, and helps with the investigation, including case lookup in a security operations centre's (SOC's) case system. In a one-on-one chat she is a personal assistant that remembers how you like to be addressed and the tone you prefer. Email summaries come in a later phase. Calendar reminders, scheduled work and actions on a person's behalf are planned after that; each needs its own amendment of the constitution before it is specified. [PLAN.md](PLAN.md) is being rewritten for this wider scope.
+Her focus is security incidents. In the group chats and channels where a team works on an incident, she summarizes the conversation, keeps track of who is doing which task, and helps with the investigation, including case lookup in a security operations centre's (SOC's) case system. In a one-on-one chat she is a personal assistant that remembers how you like to be addressed and the tone you prefer. Email summaries come in a later phase. Calendar reminders, scheduled work and actions on a person's behalf are planned after that; each needs its own amendment of the constitution before it is specified. [PLAN.md](PLAN.md) describes them.
 
 - **Built with:** Python, FastAPI, the Microsoft 365 Agents SDK, and Microsoft Graph
 - **Channels:** Microsoft Teams first. The Agents SDK can serve other channels, such as web chat, later

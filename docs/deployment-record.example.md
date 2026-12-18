@@ -1,4 +1,4 @@
-# Deployment record: <organization>
+# Deployment record: <organization or person>
 
 _Template for a deployment's own record (`PLAN.md` §9). Copy it **outside any clone of this repository**, for example beside the deployment's Kubernetes manifests, and fill it in there. Constitution principle I: a filled-in record MUST NOT be committed to this repository or copied into its specs, issues or pull requests. No secret goes in it either; secrets live in the deployment's secret store._
 
@@ -20,6 +20,9 @@ _Last updated: <date>_
 | Which kinds of channel do incidents use, and can shared channels have external members? | | | |
 | For case lookup: an MCP server with case read tools; a confidential client for Vy, with the audience and scope the MCP requires, allowed only the read tools; a separate client and service identity per environment; who rotates and revokes the secret; a test instance with synthetic cases; a tool that finds a case by the reference people type | | | |
 | Can the SOC's identity provider issue an MCP token for a person from their Entra sign-in (federation or token exchange)? | | | |
+| Which language does Vy use by default (`VY_DEFAULT_LANGUAGE`), and what does its persona file say about its creator (`VY_PERSONA_FILE`)? | | | |
+| How long are unused preferences kept (`VY_PREFERENCE_TTL_DAYS`, at most 365)? | | | |
+| For email summaries: does the M365 admin consent to the delegated `Mail.Read` permission, and does security approve it? | | | |
 
 ## Provider approvals
 
@@ -42,6 +45,9 @@ Values for the deployment's non-secret `VY_*` settings (secrets: only where they
 | `VY_CASE_MCP_URL`, `VY_CASE_TOKEN_URL`, `VY_CASE_SCOPE`, `VY_CASE_TOOLS` | | |
 | `VY_CASE_TEAM_ID` | | The designated SOC team |
 | `VY_CASE_CLIENT_ID`, `VY_CASE_CLIENT_SECRET` | | Where they are stored, not the values |
+| `VY_DEFAULT_LANGUAGE` | `vi` or `en` | Conversations' default |
+| `VY_PERSONA_FILE` | | Where the deployment's persona file is mounted |
+| `VY_PREFERENCE_TTL_DAYS` | | At most 365 |
 
 ## Open questions
 
