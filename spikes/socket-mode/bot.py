@@ -31,11 +31,20 @@ from urllib.parse import quote, urlsplit
 
 warnings.filterwarnings("ignore")
 
+
 # Kubernetes stops a pod with SIGTERM, which a container's first process ignores until it handles
 # it. A pod told to stop while still starting would otherwise carry on, connect its sockets and be
 # killed when its grace period ends (research note, finding 10). So the bot exits on SIGTERM from
 # here on, before the slow imports; main() hands the signal to the event loop once it serves.
-signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+def _stop_while_starting(*_: object) -> None:
+    # One line for the log, so a pod stopped while starting doesn't look like one that never ran.
+    # Written directly: print can't safely be re-entered from a signal handler.
+    at = datetime.now(UTC).isoformat(timespec="milliseconds")
+    os.write(1, f"at={at} event=stopped phase=starting\n".encode())
+    sys.exit(0)
+
+
+signal.signal(signal.SIGTERM, _stop_while_starting)
 
 import httpx2  # noqa: E402
 import msal  # noqa: E402

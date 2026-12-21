@@ -40,30 +40,39 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import quote, urlsplit
 
+
 # Kubernetes stops a pod with SIGTERM, which a container's first process ignores until it handles
 # it. A pod told to stop while still starting would otherwise carry on, connect its sockets and be
 # killed when its grace period ends (research note, finding 10). So the bot exits on SIGTERM from
 # here on, before the slow imports; main() hands the signal to the event loop once it serves.
-signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+def _stop_while_starting(*_: object) -> None:
+    # One line for the log, so a pod stopped while starting doesn't look like one that never ran.
+    # Written directly: print can't safely be re-entered from a signal handler.
+    at = datetime.now(UTC).isoformat(timespec="milliseconds")
+    os.write(1, f"at={at} event=stopped phase=starting\n".encode())
+    sys.exit(0)
 
-import certifi
-import httpx2
-import msal
-from agents_host import BOT_FRAMEWORK, SocketModeHost, current_region
-from dotenv import find_dotenv, load_dotenv
-from microsoft_agents.activity import (
+
+signal.signal(signal.SIGTERM, _stop_while_starting)
+
+import certifi  # noqa: E402
+import httpx2  # noqa: E402
+import msal  # noqa: E402
+from agents_host import BOT_FRAMEWORK, SocketModeHost, current_region  # noqa: E402
+from dotenv import find_dotenv, load_dotenv  # noqa: E402
+from microsoft_agents.activity import (  # noqa: E402
     Activity,
     ActivityTypes,
     ChannelAccount,
     ConversationReference,
 )
-from microsoft_agents.activity.config import load_configuration_from_env
-from microsoft_agents.authentication.msal import MsalConnectionManager
-from microsoft_agents.hosting.core import TurnContext
-from microsoft_agents.hosting.core.security import OutboundHostValidator
-from preflight import network_ok
-from socket_mode.types import SocketModeCallbacks
-from urllib3.connection import HTTPConnection
+from microsoft_agents.activity.config import load_configuration_from_env  # noqa: E402
+from microsoft_agents.authentication.msal import MsalConnectionManager  # noqa: E402
+from microsoft_agents.hosting.core import TurnContext  # noqa: E402
+from microsoft_agents.hosting.core.security import OutboundHostValidator  # noqa: E402
+from preflight import network_ok  # noqa: E402
+from socket_mode.types import SocketModeCallbacks  # noqa: E402
+from urllib3.connection import HTTPConnection  # noqa: E402
 
 GRAPH = "https://graph.microsoft.com"
 REPLY_HOSTS = {"smba.trafficmanager.net"}

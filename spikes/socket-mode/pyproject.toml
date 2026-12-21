@@ -17,4 +17,3 @@ extend-exclude = ["socket_mode"]
 [tool.ruff.lint.extend-per-file-ignores]
 "*.py" = ["T20"]               # these are command-line scripts: they report by printing
 "*offline_test.py" = ["S101"]  # assert is how they check
-"agents_bot.py" = ["E402"]      # its SIGTERM handler comes before the slow imports
