@@ -18,6 +18,8 @@ In a listed chat:
     @bot edit      a private placeholder now, replaced by the answer 5 s later
     @bot remove    a private message now, deleted 5 s later
     @bot unflagged a private placeholder now, edited 5 s later without the targeted flag
+    @bot swaptest  the handover experiment: renews every socket every 10 s, in three phases of
+                   9 minutes each (or `swaptest 5` for 5), then goes back to normal
 
 SPIKE_MARKER, if set, is a made-up word to put in a message that someone then quotes or forwards:
 each message's log line then says whether the word is in its text, in its HTML or in a quote's
@@ -60,7 +62,13 @@ signal.signal(signal.SIGTERM, _stop_while_starting)
 import certifi  # noqa: E402
 import httpx2  # noqa: E402
 import msal  # noqa: E402
-from agents_host import BOT_FRAMEWORK, SocketModeHost, current_region  # noqa: E402
+from agents_host import (  # noqa: E402
+    BOT_FRAMEWORK,
+    DEFAULT_HANDOFF,
+    SocketModeHost,
+    current_generation,
+    current_region,
+)
 from dotenv import find_dotenv, load_dotenv  # noqa: E402
 from microsoft_agents.activity import (  # noqa: E402
     Activity,
@@ -82,6 +90,17 @@ REPLY_SCHEME = "https"
 RESULTS = Path(__file__).parent / "results" / "events.jsonl"
 SLOW_SECONDS = 30
 EDIT_SECONDS = 5
+# The handover experiment (research note, finding 11). Each phase renews every socket every
+# SWAP_PERIOD seconds: as the transport does it (the new connection names the old one, which stays
+# open 5 s), then without the name, then without the name and with the old one closed at once,
+# which is what a pod's stop does today.
+SWAP_PERIOD = 10.0
+SWAP_PHASES = (
+    ("replace", True, DEFAULT_HANDOFF),
+    ("plain", False, DEFAULT_HANDOFF),
+    ("abrupt", False, 0.0),
+)
+SWAP_START_SECONDS = 2.0
 READ_SECONDS = 20
 SEND_SECONDS = 20
 
@@ -229,6 +248,7 @@ def shape(activity: Activity) -> dict[str, object]:
         "time_zone": bool(client and getattr(client, "timezone", None)),
         "local_time": activity.local_timestamp is not None,
         "region": current_region.get(),
+        "gen": current_generation.get(),
         **where_marker_is(activity),
         **text_structure(activity),
     }
@@ -416,6 +436,21 @@ async def remove_later(reference: ConversationReference, message_id: str | None)
         record("remove", deleted=False, error=type(error).__name__)
 
 
+async def swap_test(phase_seconds: float) -> None:
+    """Runs the handover experiment's phases, then puts the transport's own renewal back."""
+    try:
+        await asyncio.sleep(SWAP_START_SECONDS)  # lets the command's own reply go out first
+        for index, (phase, named, handoff) in enumerate(SWAP_PHASES):
+            host.set_swap(phase, period=SWAP_PERIOD, name_replaced=named, handoff=handoff)
+            record("swap phase", phase=phase, period=SWAP_PERIOD, named=named, handoff=handoff)
+            if index == 0:
+                await host.restart()
+            await asyncio.sleep(phase_seconds)
+    finally:
+        host.set_swap("-", period=None, name_replaced=True, handoff=DEFAULT_HANDOFF)
+        record("swap phase", phase="off")
+
+
 def reply_host_ok(service_url: str) -> bool:
     parts = urlsplit(service_url)
     return parts.scheme == REPLY_SCHEME and parts.hostname in REPLY_HOSTS
@@ -488,15 +523,28 @@ async def on_message(context: TurnContext) -> None:
                 task = asyncio.create_task(later)
                 background.add(task)
                 task.add_done_callback(background.discard)
+            elif command == "swaptest":
+                try:
+                    minutes = min(max(float(words[1]), 0.5), 15.0) if len(words) > 1 else 9.0
+                except ValueError:
+                    minutes = 9.0
+                await context.send_activity(
+                    f"Swap test: {len(SWAP_PHASES)} phases of {minutes:g} min, a renewal every "
+                    f"{SWAP_PERIOD:g} s."
+                )
+                task = asyncio.create_task(swap_test(minutes * 60))
+                background.add(task)
+                task.add_done_callback(background.discard)
             elif command == "read":
                 async with asyncio.timeout(READ_SECONDS):
                     answer = await read_chat(conversation.id)
                 await context.send_activity(answer)
             else:
                 await context.send_activity(
-                    "I'm a test bot. Try: ping, private, slow, edit, remove, unflagged, read."
+                    "I'm a test bot. Try: ping, private, slow, edit, remove, unflagged, read, "
+                    "swaptest."
                 )
-        known = {"ping", "private", "slow", "edit", "remove", "unflagged", "read"}
+        known = {"ping", "private", "slow", "edit", "remove", "unflagged", "read", "swaptest"}
         # From the command's start to its reply sent: where the time before a reply goes.
         record(
             "replied",
@@ -549,7 +597,9 @@ host = SocketModeHost(
         sorted(REPLY_HOSTS), enabled=True, include_default_microsoft_hosts=False
     ),
     callbacks=SocketModeCallbacks(
-        on_ready=lambda geo, _frame: record("socket ready", region=geo),
+        on_ready=lambda geo, _frame: record(
+            "socket ready", region=geo, gen=host.transport.generation_of(geo), swap=host.swap.label
+        ),
         on_disconnected=lambda geo, _error, terminal: record(
             "socket lost", region=geo, terminal=terminal
         ),

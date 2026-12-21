@@ -5,11 +5,13 @@ uv run --project agents agents_offline_test.py
 """
 
 import asyncio
+import itertools
 import json
 import os
 import subprocess
 import sys
 import tempfile
+import time
 from datetime import UTC, datetime
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -23,10 +25,17 @@ os.environ |= {
 }
 
 import agents_bot as bot
+import agents_host
 import httpx2
 from aiohttp import web
 from microsoft_agents.authentication.msal import MsalAuth
-from socket_mode.types import SocketActivityEnvelope
+from microsoft_agents.hosting.core.security import OutboundHostValidator
+from socket_mode.types import (
+    SocketActivityEnvelope,
+    SocketConnectionHandlers,
+    SocketModeCallbacks,
+    SocketReadyFrame,
+)
 
 bot.RESULTS = Path(tempfile.mkdtemp()) / "events.jsonl"
 bot.SLOW_SECONDS = 0
@@ -145,6 +154,174 @@ async def deliver(
     await asyncio.sleep(0.1)
     assert frame is not None and frame.status == status, frame
     return list(replies)
+
+
+class FakeConnection:
+    """Stands in for one socket: ready at once, and it notes what the transport does with it."""
+
+    made: list["FakeConnection"] = []  # noqa: RUF012  # shared on purpose: every connection made
+
+    def __init__(self, _url: str, handlers: SocketConnectionHandlers) -> None:
+        self.handlers = handlers
+        self.connection_id = f"conn-{len(FakeConnection.made) + 1}"
+        self.named: str | None = None  # the connection the transport said this one replaces
+        self.ready_at: float | None = None
+        self.stopped_at: float | None = None
+        self.expires_in_seconds = 600.0
+        self.token_expires_at: float | None = None
+        self.is_token_expired = False
+        FakeConnection.made.append(self)
+
+    @property
+    def is_open(self) -> bool:
+        return self.ready_at is not None and self.stopped_at is None
+
+    async def start(self, _stop_event: asyncio.Event | None = None) -> None:
+        replaced = self.handlers.get_connection_id_to_replace
+        self.named = replaced() if replaced is not None else None
+        self.token_expires_at = time.monotonic() + self.expires_in_seconds
+        self.ready_at = time.monotonic()
+        self.handlers.on_ready(SocketReadyFrame(connection_id=self.connection_id))
+
+    async def stop(self) -> None:
+        if self.stopped_at is None:
+            self.stopped_at = time.monotonic()
+
+    async def wait_for_drain(self, not_before: float) -> None:
+        await asyncio.sleep(max(not_before - time.monotonic(), 0))
+
+
+async def renewals(count: int, limit: float) -> list[FakeConnection]:
+    """Waits until `count` more connections have been made, and returns them."""
+    start, deadline = len(FakeConnection.made), time.monotonic() + limit
+    while len(FakeConnection.made) < start + count:
+        assert time.monotonic() < deadline, f"no renewal within {limit} s"
+        await asyncio.sleep(0.01)
+    return FakeConnection.made[start : start + count]
+
+
+async def swap_checks(service: str) -> None:
+    """The handover experiment: how often sockets are renewed, and what each renewal does."""
+    host = bot.host
+    default_handoff = agents_host.DEFAULT_HANDOFF
+
+    # The renewal margin: the transport's own unless the experiment sets a period.
+    assert host.transport.token_refresh_margin == 60, host.transport.token_refresh_margin
+    host.set_swap("replace", period=10.0, name_replaced=True, handoff=default_handoff)
+    assert host.transport.token_refresh_margin == 590, host.transport.token_refresh_margin
+
+    # The negotiate hooks: the name of the replaced connection stays or goes, and the token's
+    # lifetime is learned from the service's answer.
+    request = httpx2.Request(
+        "POST", "https://apac.example.test/negotiate", headers={agents_host.REPLACES_HEADER: "old"}
+    )
+    await host._before_negotiate(request)
+    assert request.headers.get(agents_host.REPLACES_HEADER) == "old", request.headers
+    host.set_swap("plain", period=10.0, name_replaced=False, handoff=default_handoff)
+    await host._before_negotiate(request)
+    assert agents_host.REPLACES_HEADER not in request.headers, request.headers
+    answer = httpx2.Response(200, json={"url": "x", "expiresIn": 480}, request=request)
+    await host._after_negotiate(answer)
+    assert host.swap.token_lifetime == 480 and host.transport.token_refresh_margin == 470
+    refused = httpx2.Response(429, headers={"Retry-After": "7"}, request=request)
+    await host._after_negotiate(refused)  # logged, and the lifetime is left alone
+    assert host.swap.token_lifetime == 480, host.swap
+    host.swap.token_lifetime = 600.0
+    host.set_swap("abrupt", period=10.0, name_replaced=False, handoff=0.0)
+    assert agents_host.geo_socket_module.CONNECTION_HANDOFF_SECONDS == 0.0
+    host.set_swap("-", period=None, name_replaced=True, handoff=default_handoff)
+    assert default_handoff == agents_host.geo_socket_module.CONNECTION_HANDOFF_SECONDS
+
+    # The command: its reply, the phase length it asks for, and the phases in order.
+    asked: list[float] = []
+
+    async def note_only(phase_seconds: float) -> None:
+        asked.append(phase_seconds)
+
+    run_phases, bot.swap_test = bot.swap_test, note_only
+    sent = await deliver(message(19, "swaptest 0.5", service))
+    bot.swap_test = run_phases
+    assert asked == [30.0] and "3 phases of 0.5 min" in str(sent[0][2]["text"]), (asked, sent)
+    bot.SWAP_START_SECONDS = 0
+    await bot.swap_test(0.05)
+    host._restarting = (
+        False  # nothing was serving: the restart only closed sockets that weren't open
+    )
+    phases = [
+        (row["phase"], row.get("named"), row.get("handoff"))
+        for row in map(json.loads, bot.RESULTS.read_text().splitlines())
+        if row["event"] == "swap phase"
+    ]
+    assert phases == [
+        ("replace", True, default_handoff),
+        ("plain", False, default_handoff),
+        ("abrupt", False, 0.0),
+        ("off", None, None),
+    ], phases
+    assert host.swap.period is None and host.swap.name_replaced is True, host.swap
+    assert default_handoff == agents_host.geo_socket_module.CONNECTION_HANDOFF_SECONDS
+
+    # A second host on fake sockets, to see the copied transport renew them as asked.
+    ready: list[int | None] = []
+    second = agents_host.SocketModeHost(
+        app_id=os.environ["CLIENT_ID"],
+        connections=bot.connections,
+        on_turn=bot.on_turn,
+        host_validator=OutboundHostValidator(["example.test"], enabled=True),
+        callbacks=SocketModeCallbacks(
+            on_ready=lambda geo, _frame: ready.append(second.transport.generation_of(geo))
+        ),
+        geos=("apac",),
+    )
+    second.adapter._host_validator = LocalOnly(service)  # type: ignore[assignment]
+    second.transport._connection_factory = FakeConnection  # type: ignore[assignment]
+    serving = asyncio.create_task(second.serve())
+    first = (await renewals(1, 2.0))[0]
+    await asyncio.sleep(1.5)
+    assert FakeConnection.made == [first] and ready == [1], (
+        "a socket was renewed with no experiment"
+    )
+
+    # On: every second (the transport's shortest), the old socket open 0.3 s more.
+    second.set_swap("replace", period=1.0, name_replaced=True, handoff=0.3)
+    await second.restart()
+    opened = await renewals(3, 5.0)
+    assert first.stopped_at is not None and opened[0].named is None, "the restart kept a socket"
+    assert [later.named for later in opened[1:]] == [c.connection_id for c in opened[:2]], opened
+    assert ready[-3:] == [1, 2, 3], ready
+    # A message that still comes through the replaced socket is handled, and logged with its
+    # generation; then the replaced socket is closed after the handoff time.
+    frame = await opened[1].handlers.on_activity(message(20, "ping", service))
+    assert frame is not None and frame.status == 200, frame
+    await asyncio.sleep(0.45)
+    for old, new in itertools.pairwise(opened):
+        assert old.stopped_at is not None and new.ready_at is not None, (old, new)
+        assert 0.25 <= old.stopped_at - new.ready_at <= 0.6, old.stopped_at - new.ready_at
+
+    # Abrupt: the old socket is closed as soon as the new one is ready.
+    second.set_swap("abrupt", period=1.0, name_replaced=False, handoff=0.0)
+    await renewals(1, 2.5)  # scheduled before the change
+    old, new = FakeConnection.made[-1], (await renewals(1, 2.5))[0]
+    await asyncio.sleep(0.1)
+    assert old.stopped_at is not None and new.ready_at is not None
+    assert old.stopped_at - new.ready_at <= 0.15, old.stopped_at - new.ready_at
+
+    # Off: the renewal already scheduled still happens, up to a second late (the transport adds
+    # a random wait before each reconnect), and then no more.
+    second.set_swap("-", period=None, name_replaced=True, handoff=default_handoff)
+    await asyncio.sleep(2.3)
+    count = len(FakeConnection.made)
+    await asyncio.sleep(1.6)
+    assert len(FakeConnection.made) == count, "sockets were still renewed after the experiment"
+    serving.cancel()
+    await asyncio.gather(serving, return_exceptions=True)
+    assert FakeConnection.made[-1].stopped_at is not None, "a socket was left open"
+    row = next(
+        row
+        for row in map(json.loads, bot.RESULTS.read_text().splitlines())
+        if row["event"] == "message" and row["id"] == "20"
+    )
+    assert row["gen"] == 2 and row["region"] == "apac", row
 
 
 def stops_on_sigterm(module: str, first_slow_import: str) -> None:
@@ -337,6 +514,8 @@ async def main() -> None:
         assert "recipient" not in replies[1][2] and replies[1][2]["type"] == "message", replies
     refuse_edits = False
 
+    await swap_checks(service)
+
     log = bot.RESULTS.read_text()
     rows = [json.loads(line) for line in log.splitlines()]
     shaped = next(row for row in rows if row["event"] == "message" and row["id"] == "9")
@@ -351,6 +530,7 @@ async def main() -> None:
     assert members["added"] == 1 and members["bot_added"] is True, members
     region = next(row for row in rows if row["event"] == "message" and row["id"] == "12")
     assert region["region"] == "apac" and shaped["region"] is None, (region, shaped)
+    assert region["gen"] == 0 and shaped["gen"] is None, (region, shaped)
     assert marked_row_region_free(rows), "a region leaked into a later message"
     marked_row = next(row for row in rows if row["event"] == "message" and row["id"] == "13")
     assert marked_row["marker_text"] and marked_row["marker_html"] and marked_row["marker_quote"], (
