@@ -7,6 +7,8 @@ uv run --project agents agents_offline_test.py
 import asyncio
 import json
 import os
+import subprocess
+import sys
 import tempfile
 from datetime import UTC, datetime
 from pathlib import Path
@@ -143,6 +145,25 @@ async def deliver(
     await asyncio.sleep(0.1)
     assert frame is not None and frame.status == status, frame
     return list(replies)
+
+
+def stops_on_sigterm(module: str) -> None:
+    """A bot told to stop while still starting exits at once and cleanly: importing it installs a
+    SIGTERM handler that exits with 0, where the default would end the process with -15."""
+    # Runs this interpreter with a fixed module name: no outside input reaches the command.
+    stopping = subprocess.run(  # noqa: S603
+        [
+            sys.executable,
+            "-c",
+            f"import {module}, os, signal, time; os.kill(os.getpid(), signal.SIGTERM); time.sleep(10)",
+        ],
+        cwd=Path(__file__).parent,
+        env=os.environ,
+        capture_output=True,
+        timeout=60,
+        check=False,
+    )
+    assert stopping.returncode == 0, f"a starting bot ignored SIGTERM: {stopping.returncode}"
 
 
 async def main() -> None:
@@ -362,4 +383,5 @@ async def main() -> None:
     print("All checks passed.")
 
 
+stops_on_sigterm("agents_bot")
 asyncio.run(main())

@@ -22,6 +22,7 @@ import logging
 import os
 import signal
 import socket
+import sys
 import time
 import warnings
 from datetime import UTC, datetime
@@ -29,6 +30,12 @@ from pathlib import Path
 from urllib.parse import quote, urlsplit
 
 warnings.filterwarnings("ignore")
+
+# Kubernetes stops a pod with SIGTERM, which a container's first process ignores until it handles
+# it. A pod told to stop while still starting would otherwise carry on, connect its sockets and be
+# killed when its grace period ends (research note, finding 10). So the bot exits on SIGTERM from
+# here on, before the slow imports; main() hands the signal to the event loop once it serves.
+signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
 
 import httpx2  # noqa: E402
 import msal  # noqa: E402

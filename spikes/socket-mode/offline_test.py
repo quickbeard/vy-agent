@@ -6,6 +6,8 @@ uv run offline_test.py
 import asyncio
 import json
 import os
+import subprocess
+import sys
 import tempfile
 from datetime import UTC, datetime
 from pathlib import Path
@@ -111,6 +113,25 @@ async def deliver(envelope: SocketActivityEnvelope) -> list[tuple[str, str, str]
     return list(calls)
 
 
+def stops_on_sigterm(module: str) -> None:
+    """A bot told to stop while still starting exits at once and cleanly: importing it installs a
+    SIGTERM handler that exits with 0, where the default would end the process with -15."""
+    # Runs this interpreter with a fixed module name: no outside input reaches the command.
+    stopping = subprocess.run(  # noqa: S603
+        [
+            sys.executable,
+            "-c",
+            f"import {module}, os, signal, time; os.kill(os.getpid(), signal.SIGTERM); time.sleep(10)",
+        ],
+        cwd=Path(__file__).parent,
+        env=os.environ,
+        capture_output=True,
+        timeout=60,
+        check=False,
+    )
+    assert stopping.returncode == 0, f"a starting bot ignored SIGTERM: {stopping.returncode}"
+
+
 async def main() -> None:
     httpx2.AsyncClient.send = fake_send  # type: ignore[method-assign]
     bot.app._token_manager.get_app_token = fake_token  # type: ignore[method-assign]
@@ -180,4 +201,5 @@ async def main() -> None:
     print("All checks passed.")
 
 
+stops_on_sigterm("bot")
 asyncio.run(main())
