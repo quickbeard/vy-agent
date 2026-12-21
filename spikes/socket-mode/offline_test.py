@@ -6,6 +6,8 @@ uv run offline_test.py
 import asyncio
 import json
 import os
+import subprocess
+import sys
 import tempfile
 from datetime import UTC, datetime
 from pathlib import Path
@@ -111,6 +113,36 @@ async def deliver(envelope: SocketActivityEnvelope) -> list[tuple[str, str, str]
     return list(calls)
 
 
+def stops_on_sigterm(module: str, first_slow_import: str) -> None:
+    """A bot told to stop while still starting exits at once and cleanly.
+
+    The signal comes as the bot reaches its first slow import, so the test passes only if the
+    handler is installed before it: then the process exits with 0, where the default would end it
+    with -15 and an import that finished would exit with 3.
+    """
+    code = (
+        "import importlib.abc, os, signal, sys\n"
+        "class AtTheFirstSlowImport(importlib.abc.MetaPathFinder):\n"
+        "    def find_spec(self, name, path, target=None):\n"
+        f"        if name == {first_slow_import!r}:\n"
+        "            os.kill(os.getpid(), signal.SIGTERM)\n"
+        "sys.meta_path.insert(0, AtTheFirstSlowImport())\n"
+        f"import {module}\n"
+        "sys.exit(3)  # the import finished: the signal came too early for the handler\n"
+    )
+    # Runs this interpreter with fixed code: no outside input reaches the command.
+    stopping = subprocess.run(  # noqa: S603
+        [sys.executable, "-c", code],
+        cwd=Path(__file__).parent,
+        env=os.environ,
+        capture_output=True,
+        timeout=60,
+        check=False,
+    )
+    assert stopping.returncode == 0, f"a starting bot ignored SIGTERM: {stopping.returncode}"
+    assert b"event=stopped phase=starting" in stopping.stdout, stopping.stdout
+
+
 async def main() -> None:
     httpx2.AsyncClient.send = fake_send  # type: ignore[method-assign]
     bot.app._token_manager.get_app_token = fake_token  # type: ignore[method-assign]
@@ -180,4 +212,5 @@ async def main() -> None:
     print("All checks passed.")
 
 
+stops_on_sigterm("bot", "httpx2")
 asyncio.run(main())

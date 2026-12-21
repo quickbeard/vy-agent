@@ -3,12 +3,12 @@
 # The socket-mode test bots, from public sources. Build it from this folder:
 #
 #   docker build -t vy-socket-spike .
-#   docker run --rm --env-file ../../.env vy-socket-spike
+#   docker run --rm --init --env-file ../../.env vy-socket-spike
 #
 # That runs the stage-1 bot, on Microsoft's Teams SDK. The stage-2 bot, on the Agents SDK, has its
 # own environment, since the two SDKs can't share one; run it with:
 #
-#   docker run --rm --env-file ../../.env --entrypoint /app/agents/.venv/bin/python \
+#   docker run --rm --init --env-file ../../.env --entrypoint /app/agents/.venv/bin/python \
 #     vy-socket-spike agents_bot.py
 #
 # A deployment that must pull through its own package mirror keeps its own Dockerfile beside this
