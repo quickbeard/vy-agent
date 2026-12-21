@@ -292,6 +292,19 @@ async def main() -> None:
     assert [reply[0] for reply in replies] == ["POST", "DELETE"], replies
     assert replies[1][1].endswith("/activities/sent-1?isTargetedActivity=true"), replies
 
+    # An edit without the targeted flag: the private send has the flag, the edit has no query
+    # at all and no recipient, and nothing follows it, whether Teams accepts it or refuses it.
+    for number in (17, 18):
+        refuse_edits = number == 18
+        await deliver(message(number, "unflagged", service))
+        await asyncio.sleep(0.3)
+        assert [reply[0] for reply in replies] == ["POST", "PUT"], replies
+        assert "isTargetedActivity=true" in replies[0][1], replies
+        assert replies[1][1].endswith("/activities/sent-1?"), replies
+        assert "isTargetedActivity" not in replies[1][1], replies
+        assert "recipient" not in replies[1][2] and replies[1][2]["type"] == "message", replies
+    refuse_edits = False
+
     log = bot.RESULTS.read_text()
     rows = [json.loads(line) for line in log.splitlines()]
     shaped = next(row for row in rows if row["event"] == "message" and row["id"] == "9")
@@ -326,7 +339,12 @@ async def main() -> None:
     removed = next(row for row in rows if row["event"] == "remove")
     assert removed["deleted"] is True and removed["status"] == 200, removed
     sends = [row for row in rows if row["event"] == "private sent"]
-    assert [row["has_id"] for row in sends] == [True, True, True], sends
+    assert [row["has_id"] for row in sends] == [True] * 5, sends
+    unflagged = [row for row in rows if row["event"] == "unflagged edit"]
+    assert [(row["updated"], row["status"], row["code"]) for row in unflagged] == [
+        (True, 200, None),
+        (False, 400, "BadArgument"),
+    ], unflagged
     ping = next(row for row in rows if row["event"] == "message" and row["id"] == "1")
     assert (ping["mention_at"], ping["word_at"], ping["word_is_tag"]) == (0, 13, False), ping
     assert ping["text_tags"] == "at", ping
