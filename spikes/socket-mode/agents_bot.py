@@ -17,6 +17,7 @@ In a listed chat:
     @bot read      reads the chat through Graph and replies with counts only
     @bot edit      a private placeholder now, replaced by the answer 5 s later
     @bot remove    a private message now, deleted 5 s later
+    @bot unflagged a private placeholder now, edited 5 s later without the targeted flag
 
 SPIKE_MARKER, if set, is a made-up word to put in a message that someone then quotes or forwards:
 each message's log line then says whether the word is in its text, in its HTML or in a quote's
@@ -262,7 +263,12 @@ async def answer_later(reference: ConversationReference) -> None:
 
 
 async def targeted_call(
-    method: str, reference: ConversationReference, activity_id: str, body: dict[str, Any] | None
+    method: str,
+    reference: ConversationReference,
+    activity_id: str,
+    body: dict[str, Any] | None,
+    *,
+    targeted: bool = True,
 ) -> tuple[int, str | None]:
     """Edits or deletes a private (targeted) message, as Vy's own call.
 
@@ -270,6 +276,7 @@ async def targeted_call(
     `?isTargetedActivity=true`, and an edit carries no recipient. The Agents SDK's own
     `update_activity` and `delete_activity` add no flag (1.10.0 and 1.11.0), so Vy makes these two
     calls itself, as Microsoft's Teams SDK does. Nothing here is particular to socket mode.
+    `targeted=False` leaves the flag out, for the one check that asks what Teams does then.
     Returns the status and, for an error, the code in its body (Teams' own, no content).
     """
     service_url = reference.service_url or ""
@@ -285,7 +292,7 @@ async def targeted_call(
         answer = await client.request(
             method,
             url,
-            params={"isTargetedActivity": "true"},
+            params={"isTargetedActivity": "true"} if targeted else None,
             headers={"Authorization": f"Bearer {token}"},
             json=body,
         )
@@ -344,6 +351,38 @@ async def edit_later(
         )
     except Exception as error:
         record("edit fallback", error=type(error).__name__)
+
+
+async def unflagged_edit_later(
+    reference: ConversationReference, placeholder_id: str | None
+) -> None:
+    """Asks whether Teams refuses an edit of a private message that lacks the targeted flag.
+
+    The same edit as `edit_later`, with no recipient in the body, but without
+    `?isTargetedActivity=true`. If Teams refuses it, a bug that drops the flag fails safely. If
+    Teams accepts it, the question is what the chat's other members then see. No fallback: the
+    placeholder stays as Teams leaves it.
+    """
+    await asyncio.sleep(EDIT_SECONDS)
+    if not placeholder_id:
+        record("unflagged edit", updated=False, reason="the send returned no ID")
+        return
+    text = f"Edited without the targeted flag after {EDIT_SECONDS} s."
+    started = time.monotonic()
+    try:
+        status, code = await targeted_call(
+            "PUT", reference, placeholder_id, {"type": "message", "text": text}, targeted=False
+        )
+    except Exception as error:  # reported, not raised: nothing awaits this task
+        record("unflagged edit", updated=False, error=type(error).__name__)
+        return
+    record(
+        "unflagged edit",
+        updated=status in (200, 201, 202),
+        status=status,
+        code=code,
+        seconds=round(time.monotonic() - started, 2),
+    )
 
 
 async def remove_later(reference: ConversationReference, message_id: str | None) -> None:
@@ -411,8 +450,8 @@ async def on_message(context: TurnContext) -> None:
                 task = asyncio.create_task(answer_later(activity.get_conversation_reference()))
                 background.add(task)
                 task.add_done_callback(background.discard)
-            elif command in {"edit", "remove"}:
-                words_ = "Working on it…" if command == "edit" else "This will be deleted in 5 s."
+            elif command in {"edit", "remove", "unflagged"}:
+                words_ = "This will be deleted in 5 s." if command == "remove" else "Working on it…"
                 private = Activity(
                     type=ActivityTypes.message, text=f"{words_} (only you can see this)"
                 )
@@ -422,11 +461,12 @@ async def on_message(context: TurnContext) -> None:
                 # Whether the private send returned an ID: with none there is nothing to edit.
                 record("private sent", command=command, has_id=bool(sent_id))
                 reference = activity.get_conversation_reference()
-                later = (
-                    edit_later(reference, sent_id, activity.from_property)
-                    if command == "edit"
-                    else remove_later(reference, sent_id)
-                )
+                if command == "edit":
+                    later = edit_later(reference, sent_id, activity.from_property)
+                elif command == "remove":
+                    later = remove_later(reference, sent_id)
+                else:
+                    later = unflagged_edit_later(reference, sent_id)
                 task = asyncio.create_task(later)
                 background.add(task)
                 task.add_done_callback(background.discard)
@@ -436,9 +476,9 @@ async def on_message(context: TurnContext) -> None:
                 await context.send_activity(answer)
             else:
                 await context.send_activity(
-                    "I'm a test bot. Try: ping, private, slow, edit, remove, read."
+                    "I'm a test bot. Try: ping, private, slow, edit, remove, unflagged, read."
                 )
-        known = {"ping", "private", "slow", "edit", "remove", "read"}
+        known = {"ping", "private", "slow", "edit", "remove", "unflagged", "read"}
         # From the command's start to its reply sent: where the time before a reply goes.
         record(
             "replied",
