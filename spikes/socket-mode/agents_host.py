@@ -12,11 +12,15 @@ own connection for its replies. Where replies may go is checked here, before the
 """
 
 import asyncio
+import contextlib
 import logging
 import time
 from collections.abc import Awaitable, Callable, Sequence
 from contextvars import ContextVar
+from dataclasses import dataclass
 
+import httpx2
+import socket_mode.geo_socket as geo_socket_module
 from microsoft_agents.activity import Activity
 from microsoft_agents.hosting.core import (
     AuthenticationConstants,
@@ -28,7 +32,12 @@ from microsoft_agents.hosting.core.authorization import Connections
 from microsoft_agents.hosting.core.security import OutboundHostValidator
 from socket_mode.envelope import build_reply_frame, is_invoke_envelope, read_envelope_activity
 from socket_mode.geo_socket import GeoSocket
-from socket_mode.transport import DEFAULT_GEOS, SocketModeTransport, SocketModeTransportOptions
+from socket_mode.transport import (
+    DEFAULT_GEOS,
+    TOKEN_REFRESH_MARGIN,
+    SocketModeTransport,
+    SocketModeTransportOptions,
+)
 from socket_mode.types import (
     SOCKET_MODE_PROTOCOL_VERSION,
     ReplyFrame,
@@ -45,18 +54,57 @@ DEADLINE_MARGIN = 2.0  # seconds kept back from an envelope's deadline, for the 
 
 Turn = Callable[[TurnContext], Awaitable[None]]
 
-# The region whose socket delivered the activity being handled, for the code it runs.
+# The region whose socket delivered the activity being handled, for the code it runs, and that
+# socket's generation: the transport numbers a region's connections 1, 2, 3, ... as it renews them.
 current_region: ContextVar[str | None] = ContextVar("current_region", default=None)
+current_generation: ContextVar[int | None] = ContextVar("current_generation", default=None)
+
+REPLACES_HEADER = "x-ms-socket-replaces-connection-id"
+DEFAULT_HANDOFF = geo_socket_module.CONNECTION_HANDOFF_SECONDS
+
+
+@dataclass
+class SwapExperiment:
+    """How the sockets are renewed, for the handover experiment (research note, finding 11).
+
+    The transport renews a socket shortly before its negotiate token expires, about every nine
+    minutes: the new connection names the one it replaces, and the old one stays open for a
+    handoff time. The experiment renews every `period` seconds instead, and can leave the name
+    out, to see which of the two keeps messages from being lost.
+    """
+
+    label: str = "-"
+    period: float | None = None  # seconds between renewals; None: the transport's own timing
+    name_replaced: bool = True  # whether a new connection names the one it replaces
+    token_lifetime: float = 600.0  # the negotiate token's lifetime, as the service last gave it
 
 
 class RegionTransport(SocketModeTransport):
     """The copied transport, noting which region's socket each activity came through."""
 
+    swap: SwapExperiment
+
+    @property
+    def token_refresh_margin(self) -> float:
+        # The transport renews a socket this long before its token expires. A margin of nearly
+        # the token's whole lifetime makes it renew every `period` seconds.
+        if self.swap.period is None:
+            return TOKEN_REFRESH_MARGIN
+        return max(self.swap.token_lifetime - self.swap.period, 0.0)
+
     async def dispatch(
         self, geo_socket: GeoSocket, generation: int, envelope: SocketActivityEnvelope
     ) -> ReplyFrame | None:
         current_region.set(geo_socket.geo)
+        current_generation.set(generation)
         return await super().dispatch(geo_socket, generation, envelope)
+
+    def generation_of(self, geo: str) -> int | None:
+        """The generation of a region's serving connection, read from the copied transport."""
+        for geo_socket in getattr(self, "_geos", []):
+            if geo_socket.geo == geo:
+                return getattr(getattr(geo_socket, "_active", None), "generation", None)
+        return None
 
 
 class SocketAdapter(HttpAdapterBase):
@@ -83,13 +131,64 @@ class SocketModeHost:
         self._connections = connections
         self._on_turn = on_turn
         self.adapter = SocketAdapter(connection_manager=connections, host_validator=host_validator)
+        self.swap = SwapExperiment()
+        self._restarting = False
+        # The negotiate calls go through this client, so that the experiment can leave out the
+        # header that names the replaced connection, and learn the token's lifetime. Idle
+        # connections are dropped after 20 s: some networks kill them silently (finding 1).
+        negotiate_client = httpx2.AsyncClient(
+            limits=httpx2.Limits(keepalive_expiry=20),
+            event_hooks={"request": [self._before_negotiate], "response": [self._after_negotiate]},
+        )
         self.transport = RegionTransport(
             SocketModeTransportOptions(geos=tuple(geos)),
             get_bot_token=self.bot_token,
             on_activity=self.handle_envelope,
             callbacks=callbacks,
+            http_client=negotiate_client,
             logger=logging.getLogger("socket_mode"),
         )
+        self.transport.swap = self.swap
+
+    async def _before_negotiate(self, request: httpx2.Request) -> None:
+        if not self.swap.name_replaced and REPLACES_HEADER in request.headers:
+            del request.headers[REPLACES_HEADER]
+
+    async def _after_negotiate(self, response: httpx2.Response) -> None:
+        # The service's negotiate answer says how long its token lasts (`expiresIn`, in seconds).
+        # A refusal, such as a 429 when sockets are renewed too often, is worth a line: the
+        # copied transport retries it, and its own log is switched off.
+        if not response.is_success:
+            logger.warning(
+                "socket-mode: negotiate answered HTTP %s (Retry-After: %s)",
+                response.status_code,
+                response.headers.get("Retry-After", "-"),
+            )
+        if response.is_success:
+            await response.aread()
+            with contextlib.suppress(ValueError, AttributeError):
+                lifetime = response.json().get("expiresIn")
+                if isinstance(lifetime, (int, float)) and lifetime > 0:
+                    self.swap.token_lifetime = float(lifetime)
+
+    def set_swap(
+        self, label: str, *, period: float | None, name_replaced: bool, handoff: float
+    ) -> None:
+        """Changes how sockets are renewed from the next renewal on (see SwapExperiment).
+
+        `handoff` is how long a replaced connection stays open. It is a constant of the copied
+        transport, read each time a connection is retired, so it is set there.
+        """
+        self.swap.label, self.swap.period, self.swap.name_replaced = label, period, name_replaced
+        geo_socket_module.CONNECTION_HANDOFF_SECONDS = handoff
+
+    async def restart(self) -> None:
+        """Closes every socket and opens new ones, so that a new renewal period applies at once.
+
+        Otherwise it would apply only after the next renewal, up to nine minutes away.
+        """
+        self._restarting = True
+        await self.transport.stop()
 
     async def bot_token(self) -> str:
         """The bot's own token, which the negotiate call presents to open each socket."""
@@ -99,9 +198,13 @@ class SocketModeHost:
     async def serve(self) -> None:
         """Opens one socket per region and serves until stopped or cancelled."""
         try:
-            await self.transport.start()
-            await self.transport.stop_event.wait()
-            await self.transport.wait_for_shutdown()
+            while True:
+                await self.transport.start()
+                await self.transport.stop_event.wait()
+                await self.transport.wait_for_shutdown()
+                if not self._restarting:
+                    return
+                self._restarting = False
         except asyncio.CancelledError:
             await self.transport.stop()
             raise
