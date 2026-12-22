@@ -12,6 +12,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -26,10 +27,12 @@ os.environ |= {
 
 import agents_bot as bot
 import agents_host
+import handover
 import httpx2
 from aiohttp import web
 from microsoft_agents.authentication.msal import MsalAuth
 from microsoft_agents.hosting.core.security import OutboundHostValidator
+from socket_mode.negotiate import NegotiateError
 from socket_mode.types import (
     SocketActivityEnvelope,
     SocketConnectionHandlers,
@@ -160,9 +163,18 @@ class FakeConnection:
     """Stands in for one socket: ready at once, and it notes what the transport does with it."""
 
     made: list["FakeConnection"] = []  # noqa: RUF012  # shared on purpose: every connection made
+    refuse = (
+        False  # whether the next connection's negotiate is refused, as an unknown name might be
+    )
 
-    def __init__(self, _url: str, handlers: SocketConnectionHandlers) -> None:
-        self.handlers = handlers
+    def __init__(
+        self,
+        url: str,
+        handlers: SocketConnectionHandlers,
+        hook: Callable[[httpx2.Request], Awaitable[None]] | None = None,
+    ) -> None:
+        self.url, self.handlers, self.hook = url, handlers, hook
+        self.owner: object = None  # the host whose transport made it, where a test says
         self.connection_id = f"conn-{len(FakeConnection.made) + 1}"
         self.named: str | None = None  # the connection the transport said this one replaces
         self.ready_at: float | None = None
@@ -179,6 +191,15 @@ class FakeConnection:
     async def start(self, _stop_event: asyncio.Event | None = None) -> None:
         replaced = self.handlers.get_connection_id_to_replace
         self.named = replaced() if replaced is not None else None
+        if self.hook is not None:
+            # The service negotiate call as the transport sends it, through the host's hook.
+            headers = {agents_host.REPLACES_HEADER: self.named} if self.named else {}
+            request = httpx2.Request("POST", self.url, headers=headers)
+            await self.hook(request)
+            self.named = request.headers.get(agents_host.REPLACES_HEADER)
+        if FakeConnection.refuse:
+            FakeConnection.refuse = False
+            raise NegotiateError("refused", None, terminal=True, status_code=403)
         self.token_expires_at = time.monotonic() + self.expires_in_seconds
         self.ready_at = time.monotonic()
         self.handlers.on_ready(SocketReadyFrame(connection_id=self.connection_id))
@@ -322,6 +343,171 @@ async def swap_checks(service: str) -> None:
         if row["event"] == "message" and row["id"] == "20"
     )
     assert row["gen"] == 2 and row["region"] == "apac", row
+
+
+def fake_host(service: str, geos: tuple[str, ...]) -> agents_host.SocketModeHost:
+    """A host on fake sockets whose negotiate calls go through its own hooks."""
+    host = agents_host.SocketModeHost(
+        app_id=os.environ["CLIENT_ID"],
+        connections=bot.connections,
+        on_turn=bot.on_turn,
+        host_validator=OutboundHostValidator(["example.test"], enabled=True),
+        geos=geos,
+    )
+    host.adapter._host_validator = LocalOnly(service)  # type: ignore[assignment]
+
+    def made(url: str, handlers: SocketConnectionHandlers) -> FakeConnection:
+        connection = FakeConnection(url, handlers, host._before_negotiate)
+        connection.owner = host
+        return connection
+
+    host.transport._connection_factory = made  # type: ignore[assignment]
+    return host
+
+
+def open_of(host: agents_host.SocketModeHost) -> dict[str, FakeConnection]:
+    """A host's open connections, by region."""
+    return {
+        str(urlsplit(c.url).hostname).split(".")[0]: c
+        for c in FakeConnection.made
+        if c.owner is host and c.is_open
+    }
+
+
+async def handover_checks(service: str) -> None:
+    """The probe of a handover between pods: the endpoint, and two hosts handing over by name."""
+    # Signed lines: a changed line, another key and an old line are refused.
+    key = handover.key_from("not-a-secret")
+    line = handover.encode(key, "take", ids={"apac": "c1"}, step=1)
+    assert handover.decode(key, line)["ids"] == {"apac": "c1"}
+    for bad, now in (
+        (line.replace(b"c1", b"c2"), None),
+        (handover.encode(handover.key_from("another"), "take"), None),
+        (line, time.time() + handover.FRESH_SECONDS + 1),
+    ):
+        try:
+            handover.decode(key, bad, now=now)
+        except ValueError:
+            continue
+        raise AssertionError(f"accepted: {bad!r}")
+
+    # The hook names a replaced connection only on a takeover's service negotiate call, in the
+    # region it was handed, and leaves the SignalR calls after it alone.
+    first = fake_host(service, ("apac",))
+    first._replacing = {"apac": "theirs"}
+    for url, expected in (
+        ("https://apac.botapi.skype.com/socketmode/negotiate", "theirs"),
+        ("https://emea.botapi.skype.com/socketmode/negotiate", None),
+        ("https://apac.signalr.example.test/client/negotiate", None),
+    ):
+        request = httpx2.Request("POST", url)
+        await first._before_negotiate(request)
+        assert request.headers.get(agents_host.REPLACES_HEADER) == expected, (url, request.headers)
+    first._replacing = {}
+
+    # Two pods, each with its endpoint on this machine. The wait before a handed-over connection
+    # closes is shortened from 5 s.
+    handover.DEFAULT_HANDOFF = 0.3
+    events: list[dict[str, object]] = []
+
+    def note(event: str, **details: object) -> None:
+        events.append({"event": event, **details})
+
+    regions = ("apac", "emea")
+    one, two = fake_host(service, regions), fake_host(service, regions)
+    serving = [asyncio.create_task(host.serve()) for host in (one, two)]
+    await renewals(4, 2.0)
+    servers = []
+    for host in (one, two):
+        servers.append(
+            await handover.serve(
+                key, lambda *a, h=host: sides[h].answer(*a), host="127.0.0.1", port=0
+            )
+        )
+    ports = [server.sockets[0].getsockname()[1] for server in servers]
+    sides = {
+        one: handover.PodHandover(one, key, note, peer_port=ports[1]),
+        two: handover.PodHandover(two, key, note, peer_port=ports[0]),
+    }
+
+    # A pod that holds connections refuses to take more, and an unsigned request is refused.
+    answer = await handover.call(key, "127.0.0.1", "take", port=ports[0], ids={"apac": "x"})
+    assert answer == {"ok": False, "reason": "holding connections"}, answer
+    reader, writer = await asyncio.open_connection("127.0.0.1", ports[0])
+    writer.write(b'0000 {"verb":"release"}\n')
+    await writer.drain()
+    assert json.loads(await reader.readline()) == {"ok": False, "reason": "refused"}
+    writer.close()
+    assert len(open_of(one)) == 2 and one.holding, "a refused request changed something"
+
+    # A parked pod's connections go on handling until the wait ends, then close; while they do,
+    # the pod still counts as holding them and refuses to take more.
+    parking = asyncio.create_task(two.park(handoff=0.3))
+    await asyncio.sleep(0.1)
+    frame = await open_of(two)["apac"].handlers.on_activity(message(21, "ping", service))
+    assert frame is not None and frame.status == 200, frame
+    answer = await handover.call(key, "127.0.0.1", "take", port=ports[1], ids={"apac": "x"})
+    assert answer == {"ok": False, "reason": "holding connections"}, answer
+    assert await parking >= 0.3 and not open_of(two) and not two.holding
+    await asyncio.sleep(0.3)
+    assert not open_of(two), "a parked pod connected again"
+    await two.rejoin()
+    assert len(open_of(two)) == 2 and two.holding
+
+    # The probe: three handovers, each naming the other pod's connections, then both rejoin.
+    before = len(FakeConnection.made)
+    await sides[one].probe("127.0.0.1", 3, 0.05)
+    made = FakeConnection.made[before:]
+    giver_of = {}
+    for connection in made:
+        if connection.named:
+            giver_of[connection] = next(
+                c for c in FakeConnection.made if c.connection_id == connection.named
+            )
+    handed = list(giver_of.items())
+    assert len(handed) == 6, [(c.connection_id, c.named) for c in made]
+    for new, old in handed:
+        assert new.owner is not old.owner and new.url == old.url, (new.url, old.url)
+        assert new.ready_at is not None and old.stopped_at is not None
+        assert old.stopped_at - new.ready_at >= 0.3, old.stopped_at - new.ready_at
+    owners = [new.owner for new, _ in handed[::2]]
+    # The other pod is parked first, so the first handover goes to it.
+    assert owners == [two, one, two], "the connections didn't go back and forth"
+    unnamed = [c for c in made if not c.named]
+    assert len(unnamed) == 2 and {c.owner for c in unnamed} == {one}, unnamed  # the rejoin
+    assert len(open_of(one)) == 2 and len(open_of(two)) == 2, "both pods should hold connections"
+    roles = [(e.get("step"), e["role"]) for e in events if e["event"] == "handover"]
+    assert roles[:2] == [(None, "take")] * 2, roles  # the refused take, logged as such
+    roles = roles[roles.index((None, "probe")) :]
+    assert roles[-1] == (None, "probe") and (0, "released") in roles, roles
+    assert [r for r in roles if r[1] in ("ready", "closed")] == [
+        (1, "ready"),
+        (1, "closed"),
+        (2, "ready"),
+        (2, "closed"),
+        (3, "ready"),
+        (3, "closed"),
+    ], roles
+
+    # A takeover whose negotiate is refused leaves the giver holding and the taker parked.
+    await two.park(handoff=0.0)
+    FakeConnection.refuse = True
+    try:
+        await sides[one].hand_over("127.0.0.1", 9)
+    except agents_host.HandoverError as error:
+        assert "NegotiateError" in str(error), error
+    else:
+        raise AssertionError("a refused takeover was taken for a handover")
+    assert len(open_of(one)) == 2 and one.holding and not two.holding and not open_of(two)
+    await two.rejoin()
+    assert len(open_of(two)) == 2
+
+    for server in servers:
+        server.close()
+    for task in serving:
+        task.cancel()
+    await asyncio.gather(*serving, return_exceptions=True)
+    assert "not-a-secret" not in json.dumps(events)
 
 
 def stops_on_sigterm(module: str, first_slow_import: str) -> None:
@@ -515,6 +701,7 @@ async def main() -> None:
     refuse_edits = False
 
     await swap_checks(service)
+    await handover_checks(service)
 
     log = bot.RESULTS.read_text()
     rows = [json.loads(line) for line in log.splitlines()]

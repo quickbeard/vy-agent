@@ -34,6 +34,7 @@ from socket_mode.envelope import build_reply_frame, is_invoke_envelope, read_env
 from socket_mode.geo_socket import GeoSocket
 from socket_mode.transport import (
     DEFAULT_GEOS,
+    SOCKET_MODE_NEGOTIATE_HOST,
     TOKEN_REFRESH_MARGIN,
     SocketModeTransport,
     SocketModeTransportOptions,
@@ -99,6 +100,27 @@ class RegionTransport(SocketModeTransport):
         current_generation.set(generation)
         return await super().dispatch(geo_socket, generation, envelope)
 
+    def connection_ids(self) -> dict[str, str]:
+        """Each region's serving connection's ID, as the service named it when it was ready."""
+        ids = {}
+        for geo_socket in getattr(self, "_geos", []):
+            connection = getattr(getattr(geo_socket, "_active", None), "connection", None)
+            if connection is not None and connection.is_open and connection.connection_id:
+                ids[geo_socket.geo] = connection.connection_id
+        return ids
+
+    async def drain(self, seconds: float) -> None:
+        """Waits as the transport does before it closes a replaced connection: at least `seconds`,
+        and until each serving connection's in-flight messages are answered, up to their deadlines.
+        """
+        not_before = time.monotonic() + seconds
+        connections = [
+            geo_socket._active.connection
+            for geo_socket in getattr(self, "_geos", [])
+            if getattr(geo_socket, "_active", None) is not None
+        ]
+        await asyncio.gather(*(connection.wait_for_drain(not_before) for connection in connections))
+
     def generation_of(self, geo: str) -> int | None:
         """The generation of a region's serving connection, read from the copied transport."""
         for geo_socket in getattr(self, "_geos", []):
@@ -112,6 +134,10 @@ class SocketAdapter(HttpAdapterBase):
 
     def reply_host_allowed(self, service_url: str | None) -> bool:
         return bool(service_url) and self._host_validator.is_allowed(service_url or "")
+
+
+class HandoverError(Exception):
+    """A pod can't take connections over: it holds some, or its new connections failed."""
 
 
 class SocketModeHost:
@@ -133,6 +159,15 @@ class SocketModeHost:
         self.adapter = SocketAdapter(connection_manager=connections, host_validator=host_validator)
         self.swap = SwapExperiment()
         self._restarting = False
+        # The handover between pods: a parked host holds no connections and waits to be handed
+        # some (`take_over`) or told to connect again (`rejoin`). `_replacing` holds, while a
+        # takeover connects, the connection ID each region's new connection names as replaced.
+        self._may_connect = asyncio.Event()
+        self._may_connect.set()
+        self._parked = asyncio.Event()  # set only while the serve loop waits, holding nothing
+        self._replacing: dict[str, str] = {}
+        self._start_failed: Exception | None = None
+        self._start_finished = asyncio.Event()
         # The negotiate calls go through this client, so that the experiment can leave out the
         # header that names the replaced connection, and learn the token's lifetime. Idle
         # connections are dropped after 20 s: some networks kill them silently (finding 1).
@@ -153,6 +188,12 @@ class SocketModeHost:
     async def _before_negotiate(self, request: httpx2.Request) -> None:
         if not self.swap.name_replaced and REPLACES_HEADER in request.headers:
             del request.headers[REPLACES_HEADER]
+        # A takeover's first connection in a region names another pod's: the service negotiate
+        # call goes to `<region>.botapi.skype.com`, the SignalR calls after it elsewhere.
+        region, _, rest = (request.url.host or "").partition(".")
+        named = self._replacing.get(region) if rest == SOCKET_MODE_NEGOTIATE_HOST else None
+        if named and REPLACES_HEADER not in request.headers:
+            request.headers[REPLACES_HEADER] = named
 
     async def _after_negotiate(self, response: httpx2.Response) -> None:
         # The service's negotiate answer says how long its token lasts (`expiresIn`, in seconds).
@@ -190,6 +231,56 @@ class SocketModeHost:
         self._restarting = True
         await self.transport.stop()
 
+    @property
+    def holding(self) -> bool:
+        """Whether this host holds connections, or is connecting or closing them: not parked."""
+        return not self._parked.is_set()
+
+    async def park(self, *, handoff: float) -> float:
+        """Closes every connection after a handoff wait, and connects again only when told to.
+
+        The connections go on handling for `handoff` seconds and until their in-flight messages
+        are answered (`RegionTransport.drain`), as a replaced connection does in the transport.
+        Returns how long that took.
+        """
+        started = time.monotonic()
+        self._may_connect.clear()
+        await self.transport.drain(handoff)
+        drained = time.monotonic() - started
+        self._restarting = True
+        await self.transport.stop()
+        await self._parked.wait()
+        return drained
+
+    async def take_over(self, ids: dict[str, str], *, within: float = 45.0) -> None:
+        """Opens one connection per region, each naming `ids[region]` as the one it replaces.
+
+        Only while parked: a host that holds connections refuses, so no caller can make it hold
+        more. Returns once every region is ready; raises HandoverError if they failed, and the
+        host is then parked again.
+        """
+        if self.holding:
+            raise HandoverError("holding connections")
+        await self._connect(dict(ids), within=within)
+
+    async def rejoin(self, *, within: float = 45.0) -> None:
+        """Connects a parked host again, naming no connection."""
+        if not self.holding:
+            await self._connect({}, within=within)
+
+    async def _connect(self, ids: dict[str, str], *, within: float) -> None:
+        self._replacing, self._start_failed = ids, None
+        self._start_finished.clear()
+        self._parked.clear()
+        self._may_connect.set()
+        try:
+            async with asyncio.timeout(within):
+                await self._start_finished.wait()
+        except TimeoutError:
+            raise HandoverError("not ready in time") from None
+        if self._start_failed is not None:
+            raise HandoverError(type(self._start_failed).__name__)
+
     async def bot_token(self) -> str:
         """The bot's own token, which the negotiate call presents to open each socket."""
         provider = self._connections.get_default_connection()
@@ -199,7 +290,23 @@ class SocketModeHost:
         """Opens one socket per region and serves until stopped or cancelled."""
         try:
             while True:
-                await self.transport.start()
+                if not self._may_connect.is_set():
+                    # Parked: until handed connections (`take_over`) or told to rejoin.
+                    self._parked.set()
+                    await self._may_connect.wait()
+                try:
+                    await self.transport.start()
+                except Exception as error:
+                    if not self._start_finished.is_set() and self._replacing:
+                        # A takeover that failed leaves this host parked; the other pod keeps
+                        # its connections. Any other start that fails ends the bot, as before.
+                        self._start_failed = error
+                        self._may_connect.clear()
+                        continue
+                    raise
+                finally:
+                    self._replacing = {}
+                    self._start_finished.set()
                 await self.transport.stop_event.wait()
                 await self.transport.wait_for_shutdown()
                 if not self._restarting:
