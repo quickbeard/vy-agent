@@ -9,5 +9,6 @@
 !agents/uv.lock
 !agents_bot.py
 !agents_host.py
+!handover.py
 !socket_mode/*.py
 !socket_mode/LICENSE
