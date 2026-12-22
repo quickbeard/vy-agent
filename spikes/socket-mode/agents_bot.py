@@ -20,6 +20,13 @@ In a listed chat:
     @bot unflagged a private placeholder now, edited 5 s later without the targeted flag
     @bot swaptest  the handover experiment: renews every socket every 10 s, in three phases of
                    9 minutes each (or `swaptest 5` for 5), then goes back to normal
+    @bot podswap   the probe of a handover between pods: the other pod closes its connections,
+                   then the two hand this pod's connections back and forth by name, 50 times
+                   (or `podswap 20` for 20), one every 20 s, then both connect again
+
+The probe needs HANDOVER_PEERS, the name that lists every pod's address (the test deployment's
+headless Service), and the port of `handover.py` open between the pods; without it, the bot
+listens on no port.
 
 SPIKE_MARKER, if set, is a made-up word to put in a message that someone then quotes or forwards:
 each message's log line then says whether the word is in its text, in its HTML or in a quote's
@@ -60,6 +67,7 @@ def _stop_while_starting(*_: object) -> None:
 signal.signal(signal.SIGTERM, _stop_while_starting)
 
 import certifi  # noqa: E402
+import handover  # noqa: E402
 import httpx2  # noqa: E402
 import msal  # noqa: E402
 from agents_host import (  # noqa: E402
@@ -101,6 +109,9 @@ SWAP_PHASES = (
     ("abrupt", False, 0.0),
 )
 SWAP_START_SECONDS = 2.0
+# The probe of a handover between pods: PODSWAP_COUNT handovers, PODSWAP_PERIOD seconds apart.
+PODSWAP_COUNT = 50
+PODSWAP_PERIOD = 20.0
 READ_SECONDS = 20
 SEND_SECONDS = 20
 
@@ -151,6 +162,8 @@ connections = MsalConnectionManager(
 )
 allowed = {item.strip() for item in os.getenv("TEST_CONVERSATIONS", "").split(",") if item.strip()}
 MARKER = os.getenv("SPIKE_MARKER", "").strip()
+HANDOVER_PEERS = os.getenv("HANDOVER_PEERS", "").strip()
+HANDOVER_KEY = handover.key_from(os.environ["CLIENT_SECRET"])
 seen: set[str] = set()
 background: set[asyncio.Task[None]] = set()
 
@@ -451,6 +464,20 @@ async def swap_test(phase_seconds: float) -> None:
         record("swap phase", phase="off")
 
 
+async def pod_swap(count: int) -> None:
+    """The probe of a handover between pods, with the one other pod the Service lists."""
+    await asyncio.sleep(SWAP_START_SECONDS)  # lets the command's own reply go out first
+    try:
+        found = await handover.peers(HANDOVER_PEERS)
+    except OSError as error:
+        record("handover", role="probe", phase="not started", error=type(error).__name__)
+        return
+    if len(found) != 1:
+        record("handover", role="probe", phase="not started", peers=len(found))
+        return
+    await pod_handover.probe(found[0], count, PODSWAP_PERIOD)
+
+
 def reply_host_ok(service_url: str) -> bool:
     parts = urlsplit(service_url)
     return parts.scheme == REPLY_SCHEME and parts.hostname in REPLY_HOSTS
@@ -535,6 +562,21 @@ async def on_message(context: TurnContext) -> None:
                 task = asyncio.create_task(swap_test(minutes * 60))
                 background.add(task)
                 task.add_done_callback(background.discard)
+            elif command == "podswap":
+                if not HANDOVER_PEERS:
+                    await context.send_activity("No handover endpoint here (HANDOVER_PEERS).")
+                else:
+                    try:
+                        count = min(max(int(words[1]), 1), 200) if len(words) > 1 else PODSWAP_COUNT
+                    except ValueError:
+                        count = PODSWAP_COUNT
+                    await context.send_activity(
+                        f"Pod handover probe: {count} handovers between the two pods, "
+                        f"{PODSWAP_PERIOD:g} s apart."
+                    )
+                    task = asyncio.create_task(pod_swap(count))
+                    background.add(task)
+                    task.add_done_callback(background.discard)
             elif command == "read":
                 async with asyncio.timeout(READ_SECONDS):
                     answer = await read_chat(conversation.id)
@@ -542,9 +584,19 @@ async def on_message(context: TurnContext) -> None:
             else:
                 await context.send_activity(
                     "I'm a test bot. Try: ping, private, slow, edit, remove, unflagged, read, "
-                    "swaptest."
+                    "swaptest, podswap."
                 )
-        known = {"ping", "private", "slow", "edit", "remove", "unflagged", "read", "swaptest"}
+        known = {
+            "ping",
+            "private",
+            "slow",
+            "edit",
+            "remove",
+            "unflagged",
+            "read",
+            "swaptest",
+            "podswap",
+        }
         # From the command's start to its reply sent: where the time before a reply goes.
         record(
             "replied",
@@ -607,6 +659,7 @@ host = SocketModeHost(
     ),
 )
 host.adapter.on_turn_error = on_turn_error
+pod_handover = handover.PodHandover(host, HANDOVER_KEY, record)
 
 
 async def main() -> None:
@@ -617,6 +670,10 @@ async def main() -> None:
         raise SystemExit("Stopped before sending any credential.")
     # Kubernetes stops a pod with SIGTERM, which a container's first process ignores by default.
     running = asyncio.create_task(host.serve())
+    if HANDOVER_PEERS:
+        # The probe's endpoint; the network policy admits the bot's own pods only.
+        await handover.serve(HANDOVER_KEY, pod_handover.answer)
+        record("handover", role="listening", port=handover.PORT)
     asyncio.get_running_loop().add_signal_handler(signal.SIGTERM, running.cancel)
     print(f"Test chats listed: {len(allowed)}. Stop with Ctrl+C.", flush=True)
     with contextlib.suppress(asyncio.CancelledError):  # the SIGTERM above

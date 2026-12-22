@@ -41,7 +41,7 @@ RUN groupadd -g 10001 vy && useradd -u 10001 -g 10001 -M -d /app -s /usr/sbin/no
 WORKDIR /app
 COPY --from=builder /app/.venv /app/.venv
 COPY --from=agents-builder /app/agents/.venv /app/agents/.venv
-COPY bot.py preflight.py agents_bot.py agents_host.py ./
+COPY bot.py preflight.py agents_bot.py agents_host.py handover.py ./
 COPY socket_mode/ ./socket_mode/
 ENV PATH=/app/.venv/bin:$PATH \
     PYTHONDONTWRITEBYTECODE=1 \
