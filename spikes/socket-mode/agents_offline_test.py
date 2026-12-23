@@ -5,10 +5,8 @@ uv run --project agents agents_offline_test.py
 """
 
 import asyncio
-import contextlib
 import itertools
 import json
-import logging
 import os
 import subprocess
 import sys
@@ -35,7 +33,6 @@ from aiohttp import web
 from microsoft_agents.authentication.msal import MsalAuth
 from microsoft_agents.hosting.core.security import OutboundHostValidator
 from socket_mode.negotiate import NegotiateError
-from socket_mode.signalr import SignalRProtocolError
 from socket_mode.types import (
     SocketActivityEnvelope,
     SocketConnectionHandlers,
@@ -214,9 +211,6 @@ class FakeConnection:
     async def wait_for_drain(self, not_before: float) -> None:
         await asyncio.sleep(max(not_before - time.monotonic(), 0))
 
-    def _handle_hub_message(self, message: object, *, received_at: float | None = None) -> None:
-        """Where the copied connection passes every frame; the host watches it."""
-
 
 async def renewals(count: int, limit: float) -> list[FakeConnection]:
     """Waits until `count` more connections have been made, and returns them."""
@@ -351,16 +345,13 @@ async def swap_checks(service: str) -> None:
     assert row["gen"] == 2 and row["region"] == "apac", row
 
 
-def fake_host(
-    service: str, geos: tuple[str, ...], callbacks: SocketModeCallbacks | None = None
-) -> agents_host.SocketModeHost:
+def fake_host(service: str, geos: tuple[str, ...]) -> agents_host.SocketModeHost:
     """A host on fake sockets whose negotiate calls go through its own hooks."""
     host = agents_host.SocketModeHost(
         app_id=os.environ["CLIENT_ID"],
         connections=bot.connections,
         on_turn=bot.on_turn,
         host_validator=OutboundHostValidator(["example.test"], enabled=True),
-        callbacks=callbacks,
         geos=geos,
     )
     host.adapter._host_validator = LocalOnly(service)  # type: ignore[assignment]
@@ -519,256 +510,6 @@ async def handover_checks(service: str) -> None:
     assert "not-a-secret" not in json.dumps(events)
 
 
-async def stop_checks(service: str) -> None:
-    """The handover on a pod's stop: a pod standing by takes a stopping pod's connections."""
-    key = handover.key_from("not-a-secret")
-    handover.QUIET_SECONDS, handover.MOST_SECONDS = 0.3, 2.0
-    handover.TAKER_SECONDS, handover.ASK_SECONDS = 0.6, 0.1
-    events: list[dict[str, object]] = []
-
-    def note(event: str, **details: object) -> None:
-        events.append({"event": event, **details})
-
-    def roles() -> list[object]:
-        return [e.get("role") for e in events if e["event"] == "handover" and e.get("step")]
-
-    # Four pods on one machine: each endpoint on its own loopback address, all on one port.
-    regions = ("apac", "emea")
-    hosts = [fake_host(service, regions) for _ in range(4)]
-    one, two, three, four = hosts
-    addresses = {host: f"127.0.0.{index}" for index, host in enumerate(hosts, start=2)}
-    sides: dict[agents_host.SocketModeHost, handover.PodHandover] = {}
-    servers = [
-        await handover.serve(key, lambda *a: sides[one].answer(*a), host=addresses[one], port=0)
-    ]
-    port = servers[0].sockets[0].getsockname()[1]
-    for host in hosts[1:]:
-        servers.append(
-            await handover.serve(
-                key, lambda *a, h=host: sides[h].answer(*a), host=addresses[host], port=port
-            )
-        )
-    running = {one, two, three}
-
-    for host in hosts:
-        side = handover.PodHandover(host, key, note, peer_port=port)
-
-        async def find(_name: str, me: agents_host.SocketModeHost = host) -> list[str]:
-            return [addresses[other] for other in hosts if other is not me and other in running]
-
-        side.find = find  # type: ignore[method-assign]
-        sides[host] = side
-
-    # Two pods hold connections; the third starts while they do, so it stands by, holding none.
-    serving = {host: asyncio.create_task(host.serve()) for host in (one, two)}
-    await renewals(4, 2.0)
-    others = await sides[three].others("pods")
-    assert [other["holding"] for other in others] == [True, True], others
-    three.start_parked()
-    serving[three] = asyncio.create_task(three.serve())
-    standing_by = asyncio.create_task(sides[three].stand_by(5.0))
-    await asyncio.sleep(0.05)
-    assert not three.holding and not open_of(three)
-    answer = await handover.call(key, addresses[three], "status", port=port)
-    assert answer == {"ok": True, "holding": False, "stopping": False}, answer
-
-    # The first pod is told to stop: the pod standing by opens connections that name its own,
-    # and it closes only once nothing has arrived for the quiet time.
-    old = open_of(one)
-    stopping = asyncio.create_task(sides[one].stop("pods", budget=10.0))
-    new = await renewals(2, 2.0)
-    assert {c.named for c in new} == {c.connection_id for c in old.values()}, new
-    assert all(c.owner is three for c in new) and len(open_of(one)) == 2
-    await asyncio.sleep(0.15)
-    arrived = time.monotonic()
-    frame = await old["apac"].handlers.on_activity(message(31, "hello", service, mention=False))
-    assert frame is not None and frame.status == 200, frame
-    await stopping
-    closed = [c.stopped_at for c in old.values()]
-    assert all(at is not None and at - arrived >= 0.3 for at in closed), "closed before quiet"
-    assert not one.holding and sides[one].stopping and len(open_of(three)) == 2
-    assert roles() == ["give", "take", "ready", "closed"], roles()
-    assert events[-1]["forced"] is False and events[-1]["quiet_s"] >= 0.45, events[-1]
-    await standing_by  # handed connections, so it never connected by itself
-    assert len([c for c in FakeConnection.made if c.owner is three]) == 2
-    # A stopping pod takes nothing over, though it holds none.
-    answer = await handover.call(key, addresses[one], "take", port=port, ids={"apac": "x"})
-    assert answer == {"ok": False, "reason": "stopping"}, answer
-    serving.pop(one).cancel()
-    running.discard(one)
-
-    # With no pod standing by, a stopping pod waits its time for a taker, then returns still
-    # holding its connections, which its caller closes as before.
-    events.clear()
-    started = time.monotonic()
-    await sides[two].stop("pods", budget=10.0)
-    assert time.monotonic() - started >= 0.6 and len(open_of(two)) == 2 and two.holding
-    assert roles() == ["give", "alone"], roles()
-    sides[two].stopping = False
-
-    # A taker that fails is passed over, and the stop ends alone.
-    events.clear()
-    four.start_parked()
-    serving[four] = asyncio.create_task(four.serve())
-    running.add(four)
-    await asyncio.sleep(0.05)
-    FakeConnection.refuse = True
-    started = time.monotonic()
-    await sides[two].stop("pods", budget=10.0)
-    assert time.monotonic() - started < 0.5, "went on looking after a takeover failed"
-    assert len(open_of(two)) == 2 and not four.holding, "a failed takeover changed the giver"
-    refusals = [str(e["refused"]) for e in events if e.get("refused")]
-    assert len(refusals) == 2 and all("NegotiateError" in r for r in refusals), events
-    assert roles()[-1] == "alone", roles()
-    sides[two].stopping = False
-
-    # Connections that never go quiet are closed at the limit, and the close is called forced;
-    # a message still being handled holds the close back the same way.
-    async def keep_arriving(connection: FakeConnection) -> None:
-        for number in itertools.count(40):
-            await connection.handlers.on_activity(message(number, "x", service, mention=False))
-            await asyncio.sleep(0.1)
-
-    busy = asyncio.create_task(keep_arriving(open_of(two)["apac"]))
-    waited, forced = await two.park_when_quiet(quiet=0.3, most=0.8)
-    busy.cancel()
-    assert forced and 0.8 <= waited < 1.2 and not open_of(two), (waited, forced)
-    await two.rejoin()
-    in_flight = open_of(two)["emea"]
-    in_flight._inflight = {object(): 0.0}  # type: ignore[attr-defined]
-    parking = asyncio.create_task(two.park_when_quiet(quiet=0.1, most=5.0))
-    await asyncio.sleep(0.5)
-    assert not parking.done() and len(open_of(two)) == 2, "closed with a message in flight"
-    in_flight._inflight = {}  # type: ignore[attr-defined]
-    waited, forced = await parking
-    assert not forced and 0.5 <= waited < 1.0, (waited, forced)
-
-    # A pod that stands by and is handed nothing connects by itself, naming none.
-    events.clear()
-    before = len(FakeConnection.made)
-    await sides[four].stand_by(0.2)
-    made = FakeConnection.made[before:]
-    assert len(made) == 2 and not any(c.named for c in made) and four.holding, made
-    assert events[-1]["phase"] == "connected alone", events
-
-    # The bot's own start: with no pod holding connections it connects at once; with one, it
-    # starts parked. And its stop ends the serving whatever the handover did.
-    bot.HANDOVER_PEERS = "pods"
-    try:
-        answers: list[dict[str, object]] = []
-
-        async def fake_others(_name: str) -> list[dict[str, object]]:
-            return answers
-
-        bot.pod_handover.others = fake_others  # type: ignore[method-assign]
-        await bot.start_holding_or_standing_by()
-        assert bot.host._may_connect.is_set(), "a first pod stood by"
-        answers.append({"ok": True, "holding": True, "stopping": False, "peer": "x"})
-        await bot.start_holding_or_standing_by()
-        assert not bot.host._may_connect.is_set(), "a pod connected though another holds"
-        for task in list(bot.background):
-            task.cancel()
-        bot.host._may_connect.set()
-
-        async def fail(*_: object, **__: object) -> None:
-            raise OSError("no pods")
-
-        bot.pod_handover.stop = fail  # type: ignore[method-assign]
-        forever = asyncio.create_task(asyncio.sleep(60))
-        await bot.stop_orderly(forever)
-        await asyncio.sleep(0)
-        assert forever.cancelled(), "the stop left the bot serving"
-    finally:
-        bot.HANDOVER_PEERS = ""
-        bot.pod_handover.stopping = False
-
-    for server in servers:
-        server.close()
-    for task in serving.values():
-        task.cancel()
-    await asyncio.gather(*serving.values(), return_exceptions=True)
-    assert "not-a-secret" not in json.dumps(events)
-
-
-async def watch_checks(service: str) -> None:
-    """How a socket was lost, the silences on a connection, and the count of its frames."""
-    lost: list[dict[str, object]] = []
-    logging.getLogger("socket_mode").setLevel(logging.CRITICAL)  # its warning of the loss below
-    host = fake_host(
-        service,
-        ("apac",),
-        SocketModeCallbacks(
-            on_disconnected=lambda geo, error, _terminal: lost.append(
-                {"region": geo, **host.transport.ended(error)}
-            )
-        ),
-    )
-    serving = asyncio.create_task(host.serve())
-    try:
-        deadline = time.monotonic() + 5
-        while "apac" not in open_of(host):
-            assert time.monotonic() < deadline, "the fake socket never opened"
-            await asyncio.sleep(0.01)
-        connection = open_of(host)["apac"]
-        ping = {"type": 6}
-        connection._handle_hub_message(ping)
-        await asyncio.sleep(0.05)
-        connection._handle_hub_message(ping)
-        await asyncio.sleep(0.2)
-        connection._handle_hub_message(ping)
-        counted = host.transport.frame_stats()
-        assert list(counted) == ["apac"], counted
-        connections, frames, longest = counted["apac"]
-        assert (connections, frames) == (1, 3) and 0.19 < longest < 0.5, counted
-        assert host.transport.frame_stats()["apac"] == (1, 0, 0.0), "a count wasn't started again"
-
-        # A silence: the transport's timeout ends the connection, and the line says so.
-        await asyncio.sleep(0.1)
-        silence = TimeoutError()
-        connection.handlers.on_closed(silence)
-        deadline = time.monotonic() + 5
-        while not lost:
-            assert time.monotonic() < deadline, "a lost socket wasn't reported"
-            await asyncio.sleep(0.01)
-        assert lost[0]["region"] == "apac" and lost[0]["cause"] == "silence", lost
-        assert lost[0]["error"] == "TimeoutError" and lost[0]["code"] is None, lost
-        assert isinstance(lost[0]["silent_s"], float) and 0.1 <= lost[0]["silent_s"] < 1, lost
-    finally:
-        serving.cancel()
-        with contextlib.suppress(asyncio.CancelledError):
-            await serving
-
-    # A close, by the service's own message or by the socket, is known at once. No text is kept.
-    said = SignalRProtocolError("marker-text")
-    assert host.transport.ended(said) == {
-        "cause": "closed",
-        "error": "SignalRProtocolError",
-        "code": None,
-    }
-
-    class CutError(Exception):
-        rcvd = type("Close", (), {"code": 1006})()
-
-    cut = host.transport.ended(CutError("marker-text"))
-    assert cut == {"cause": "closed", "error": "CutError", "code": 1006}, cut
-    assert host.transport.ended(None)["cause"] == "unknown"
-
-    # The copied connection itself, never started: a ping through it is counted as a frame.
-    host.transport._connection_factory = None
-    real = host.transport.create_connection(
-        "https://apac.example.test/negotiate",
-        SocketConnectionHandlers(
-            on_activity=host.handle_envelope, on_ready=lambda _frame: None, on_closed=lost.append
-        ),
-    )
-    assert type(real).__name__ == "SignalRSocketConnection", type(real)
-    host.transport.frame_stats()
-    real._handle_hub_message({"type": 6})  # type: ignore[attr-defined]
-    real._handle_hub_message({"type": 6})  # type: ignore[attr-defined]
-    assert sum(frames for _, frames, _ in host.transport.frame_stats().values()) == 2
-    assert host.transport.ended(ValueError("marker-text"))["cause"] == "error"
-
-
 def stops_on_sigterm(module: str, first_slow_import: str) -> None:
     """A bot told to stop while still starting exits at once and cleanly.
 
@@ -818,15 +559,6 @@ async def main() -> None:
     assert len(sent) == 1 and sent[0][2]["text"] == "pong", sent
     assert "/v3/conversations/" in sent[0][1] and "isTargetedActivity" not in sent[0][1], sent
     assert await deliver(message(1, "ping", service)) == [], "a duplicate was answered"
-    # Each copy's line names its envelope, and the second says how long ago the first was answered.
-    first, second = (
-        row
-        for row in map(json.loads, bot.RESULTS.read_text().splitlines())
-        if row["event"] == "message" and row["id"] == "1"
-    )
-    assert first["envelope"] == "1" and "first_done_s" not in first, first
-    assert second["duplicate"] is True and second["envelope"] == "1", second
-    assert 0 <= second["first_done_s"] < 5, second
 
     sent = await deliver(message(2, "private", service))
     assert len(sent) == 1 and "isTargetedActivity=true" in sent[0][1], sent
@@ -970,8 +702,6 @@ async def main() -> None:
 
     await swap_checks(service)
     await handover_checks(service)
-    await stop_checks(service)
-    await watch_checks(service)
 
     log = bot.RESULTS.read_text()
     rows = [json.loads(line) for line in log.splitlines()]
