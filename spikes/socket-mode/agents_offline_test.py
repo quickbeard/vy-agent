@@ -6,6 +6,7 @@ uv run --project agents agents_offline_test.py
 
 import asyncio
 import contextlib
+import dataclasses
 import itertools
 import json
 import logging
@@ -606,21 +607,37 @@ async def stop_checks(service: str) -> None:
     assert roles() == ["give", "alone"], roles()
     sides[two].stopping = False
 
-    # A taker that fails is passed over, and the stop ends alone.
+    # A takeover that fails ends the search. What became of the named connections is unknown,
+    # so the stopping pod waits for quiet as after a takeover, then closes; the line says failed.
     events.clear()
     four.start_parked()
     serving[four] = asyncio.create_task(four.serve())
     running.add(four)
     await asyncio.sleep(0.05)
     FakeConnection.refuse = True
-    started = time.monotonic()
     await sides[two].stop("pods", budget=10.0)
-    assert time.monotonic() - started < 0.5, "went on looking after a takeover failed"
-    assert len(open_of(two)) == 2 and not four.holding, "a failed takeover changed the giver"
     refusals = [str(e["refused"]) for e in events if e.get("refused")]
     assert len(refusals) == 2 and all("NegotiateError" in r for r in refusals), events
-    assert roles()[-1] == "alone", roles()
+    assert roles()[-1] == "failed" and not four.holding and not open_of(two), (roles(), events)
+    last = events[-1]
+    assert last["taken_s"] < 0.3 and last["quiet_s"] >= 0.3 and last["forced"] is False, last
+    assert last["renewed"] is False, last
     sides[two].stopping = False
+    await two.rejoin()
+
+    # A socket renewed between the naming and the close is told: the taker named the old one.
+    events.clear()
+    renewing = open_of(two)["apac"]
+    stopping_two = asyncio.create_task(sides[two].stop("pods", budget=10.0))
+    await asyncio.sleep(0.15)  # named by now; the wait for quiet lasts 0.3 s
+    assert four.holding and len(open_of(two)) == 2, "not yet handed over, or closed too soon"
+    renewing.connection_id = "renewed-meanwhile"
+    await stopping_two
+    assert roles()[-1] == "closed" and events[-1]["renewed"] is True, events[-1]
+    sides[two].stopping = False
+    await four.park(handoff=0.0)
+    sides[four]._taken.clear()  # as a pod that was never handed any
+    await two.rejoin()
 
     # Connections that never go quiet are closed at the limit, and the close is called forced;
     # a message still being handled holds the close back the same way.
@@ -723,7 +740,9 @@ async def watch_checks(service: str) -> None:
         assert host.transport.frame_stats()["apac"] == (1, 0, 0.0), "a count wasn't started again"
 
         # A silence: the transport's timeout ends the connection, and the line says so.
-        await asyncio.sleep(0.1)
+        options = host.transport._options
+        host.transport._options = dataclasses.replace(options, server_timeout=0.6)
+        await asyncio.sleep(0.2)
         silence = TimeoutError()
         connection.handlers.on_closed(silence)
         deadline = time.monotonic() + 5
@@ -752,6 +771,10 @@ async def watch_checks(service: str) -> None:
     cut = host.transport.ended(CutError("marker-text"))
     assert cut == {"cause": "closed", "error": "CutError", "code": 1006}, cut
     assert host.transport.ended(None)["cause"] == "unknown"
+    # A timeout that no silence of the server timeout came before, as while connecting.
+    assert host.transport.ended(TimeoutError())["cause"] == "timeout"
+    host.transport._options = dataclasses.replace(options, server_timeout=30.0)
+    assert host.transport.ended(silence)["cause"] == "timeout", "0.2 s passed for a silence"
 
     # The copied connection itself, never started: a ping through it is counted as a frame.
     host.transport._connection_factory = None

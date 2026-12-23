@@ -262,8 +262,9 @@ class PodHandover:
         """A pod told to stop hands its connections to a pod that holds none (rule 1).
 
         It looks for one for TAKER_SECONDS, handling messages meanwhile. With a taker, it waits
-        for its connections to go quiet and closes them; with none, it returns holding them,
-        and the caller closes them as before. `budget` is how long the whole stop may take.
+        for its connections to go quiet and closes them, and so it does when a takeover failed;
+        with none, it returns holding them, and the caller closes them as before. `budget` is
+        how long the whole stop may take.
         """
         self.stopping = True
         if not self.host.holding:
@@ -276,8 +277,10 @@ class PodHandover:
         ids = self.host.transport.connection_ids()
         self.record("handover", step="stop", role="give", named=",".join(map(short, ids.values())))
         # A pod that refuses before it connects (it holds connections, or is stopping) is passed
-        # over. One that fails while connecting ends the search: what became of the named
-        # connections is then unknown, and the pod closes as before.
+        # over. One that fails while connecting, or whose answer is lost, ends the search: what
+        # became of the named connections is then unknown. The taker may have named them and
+        # Teams moved its routing, so the pod waits for quiet as after a takeover. If the name
+        # didn't take, messages keep arriving, and the wait ends at its limit in the old close.
         taker, failed = None, False
         while (
             taker is None and not failed and time.monotonic() - started < min(TAKER_SECONDS, budget)
@@ -286,6 +289,9 @@ class PodHandover:
                 if other.get("holding") or other.get("stopping"):
                     continue
                 seconds = min(TAKE_SECONDS, max(left() - 2.0, 1.0))
+                # Read again just before they are named: the search can last TAKER_SECONDS, and
+                # the pod's own transport goes on renewing its sockets meanwhile.
+                ids = self.host.transport.connection_ids()
                 try:
                     await self.ask(
                         str(other["peer"]),
@@ -307,19 +313,30 @@ class PodHandover:
             else:
                 await asyncio.sleep(ASK_SECONDS)
         taken = round(time.monotonic() - started, 2)
-        if taker is None:
+        if taker is None and not failed:
             self.record("handover", step="stop", role="alone", waited_s=taken)
             return
+        # A stopping pod doesn't hold back its own renewals. One that falls between the naming
+        # and the close leaves a connection that no pod named: the line says so.
+        renewed = self.host.transport.connection_ids() != ids
+
+        def before_close() -> None:
+            nonlocal renewed
+            renewed = renewed or self.host.transport.connection_ids() != ids
+
         quiet, forced = await self.host.park_when_quiet(
-            quiet=QUIET_SECONDS, most=min(MOST_SECONDS, max(left() - 1.0, 0.0))
+            quiet=QUIET_SECONDS,
+            most=min(MOST_SECONDS, max(left() - 1.0, 0.0)),
+            before_close=before_close,
         )
         self.record(
             "handover",
             step="stop",
-            role="closed",
+            role="closed" if taker is not None else "failed",
             taken_s=taken,
             quiet_s=round(quiet, 2),
             forced=forced,
+            renewed=renewed,
         )
 
     async def probe(self, peer: str, count: int, period: float) -> None:

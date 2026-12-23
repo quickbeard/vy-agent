@@ -718,26 +718,36 @@ async def stop_orderly(running: asyncio.Task[None]) -> None:
     except TimeoutError:
         record("handover", step="stop", role="forced", after_s=budget)
     except Exception as error:  # the stop goes on whatever the handover did
-        record("handover", step="stop", role="failed", error=type(error).__name__)
+        record("handover", step="stop", role="error", error=type(error).__name__)
     finally:
         running.cancel()
 
 
-async def count_frames(period: float) -> None:
-    """Logs, each period and per region, what the connections received: the frames, the service's
-    pings included, and the longest silence between two frames on one connection.
+frames_counted_at = time.monotonic()
+
+
+def record_frames() -> None:
+    """Logs per region what the connections received since the last count: the frames, the
+    service's pings included, and the longest silence between two frames on one connection.
     """
+    global frames_counted_at
+    now = time.monotonic()
+    for region, (connections, frames, longest) in sorted(host.transport.frame_stats().items()):
+        record(
+            "frames",
+            region=region,
+            connections=connections,
+            frames=frames,
+            longest_s=round(longest, 1),
+            seconds=round(now - frames_counted_at),
+        )
+    frames_counted_at = now
+
+
+async def count_frames(period: float) -> None:
     while True:
         await asyncio.sleep(period)
-        for region, (connections, frames, longest) in sorted(host.transport.frame_stats().items()):
-            record(
-                "frames",
-                region=region,
-                connections=connections,
-                frames=frames,
-                longest_s=round(longest, 1),
-                seconds=round(period),
-            )
+        record_frames()
 
 
 async def main() -> None:
@@ -771,7 +781,9 @@ async def main() -> None:
     with contextlib.suppress(asyncio.CancelledError):  # the SIGTERM above
         await running
     if counting is not None:
+        # One last count on the way out: a pod that lives less than a period leaves its own.
         counting.cancel()
+        record_frames()
     record("stopped")
 
 

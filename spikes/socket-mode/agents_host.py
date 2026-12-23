@@ -109,7 +109,7 @@ def cause_of(error: Exception | None) -> str:
     by a message from the service or by the socket itself, is known at once.
     """
     if isinstance(error, TimeoutError):
-        return "silence"
+        return "silence"  # `ended` calls it a timeout unless the connection was silent that long
     if isinstance(error, SignalRProtocolError) or hasattr(error, "rcvd"):
         return "closed"
     return "unknown" if error is None else "error"
@@ -188,10 +188,18 @@ class RegionTransport(SocketModeTransport):
             "error": type(error).__name__ if error is not None else None,
             "code": getattr(getattr(error, "rcvd", None), "code", None),
         }
+        silent: float | None = None
         for seen, watch, at in reversed(self._ended):
             if seen is error:
-                details["silent_s"] = round(at - watch.last, 1) if watch.last is not None else None
+                silent = at - watch.last if watch.last is not None else None
+                details["silent_s"] = round(silent, 1) if silent is not None else None
                 break
+        # A timeout is a silence only if nothing had arrived for the server timeout: one while
+        # connecting, or of some other wait, is not a connection that was dead unnoticed.
+        if details["cause"] == "silence" and (
+            silent is None or silent < self._options.server_timeout - 0.5
+        ):
+            details["cause"] = "timeout"
         return details
 
     def frame_stats(self) -> dict[str, tuple[int, int, float]]:
@@ -392,12 +400,15 @@ class SocketModeHost:
         """Before `serve`: the host opens no connection until handed some or told to rejoin."""
         self._may_connect.clear()
 
-    async def park_when_quiet(self, *, quiet: float, most: float) -> tuple[float, bool]:
+    async def park_when_quiet(
+        self, *, quiet: float, most: float, before_close: Callable[[], None] | None = None
+    ) -> tuple[float, bool]:
         """Closes every connection once they have gone quiet, after their handover.
 
         Quiet means `quiet` seconds with no envelope arriving and no message still being
         handled. The wait ends after `most` seconds whatever arrives. Returns how long it took
-        and whether that limit forced the close.
+        and whether that limit forced the close. `before_close` is called once the wait is over,
+        while the connections are still open.
         """
         started = time.monotonic()
         self._may_connect.clear()
@@ -413,6 +424,8 @@ class SocketModeHost:
                 break
             await asyncio.sleep(min(max(quiet - idle, 0.05), left, 0.25))
         waited = time.monotonic() - started
+        if before_close is not None:
+            before_close()
         self._restarting = True
         await self.transport.stop()
         await self._parked.wait()
