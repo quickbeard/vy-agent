@@ -13,11 +13,13 @@ own connection for its replies. Where replies may go is checked here, before the
 
 import asyncio
 import contextlib
+import dataclasses
 import logging
 import time
 from collections.abc import Awaitable, Callable, Sequence
 from contextvars import ContextVar
 from dataclasses import dataclass
+from typing import Any
 
 import httpx2
 import socket_mode.geo_socket as geo_socket_module
@@ -32,6 +34,7 @@ from microsoft_agents.hosting.core.authorization import Connections
 from microsoft_agents.hosting.core.security import OutboundHostValidator
 from socket_mode.envelope import build_reply_frame, is_invoke_envelope, read_envelope_activity
 from socket_mode.geo_socket import GeoSocket
+from socket_mode.signalr import SignalRProtocolError
 from socket_mode.transport import (
     DEFAULT_GEOS,
     SOCKET_MODE_NEGOTIATE_HOST,
@@ -43,6 +46,8 @@ from socket_mode.types import (
     SOCKET_MODE_PROTOCOL_VERSION,
     ReplyFrame,
     SocketActivityEnvelope,
+    SocketConnection,
+    SocketConnectionHandlers,
     SocketModeCallbacks,
 )
 
@@ -59,9 +64,55 @@ Turn = Callable[[TurnContext], Awaitable[None]]
 # socket's generation: the transport numbers a region's connections 1, 2, 3, ... as it renews them.
 current_region: ContextVar[str | None] = ContextVar("current_region", default=None)
 current_generation: ContextVar[int | None] = ContextVar("current_generation", default=None)
+current_envelope: ContextVar[str | None] = ContextVar("current_envelope", default=None)
 
 REPLACES_HEADER = "x-ms-socket-replaces-connection-id"
 DEFAULT_HANDOFF = geo_socket_module.CONNECTION_HANDOFF_SECONDS
+ENDED_KEPT = 8  # connections whose end is remembered until their region reports it
+ANSWERED_KEPT = 5000  # activity IDs whose answer's time is remembered, for a second copy
+
+
+@dataclass
+class Watch:
+    """What one connection has received: when anything last arrived, and its longest silence.
+
+    The transport declares a socket lost after its server timeout with nothing received, so a
+    connection can be dead that long before its pod knows (research note, finding 13). How often
+    the service sends anything on an idle connection says how low that timeout can go.
+    """
+
+    region: str | None
+    connection: object
+    made: float = dataclasses.field(default_factory=time.monotonic)
+    last: float | None = None  # when anything last arrived
+    frames: int = 0  # since the last count
+    longest: float = 0.0  # the longest silence between two arrivals, since the last count
+    ended: bool = False
+
+    def frame(self) -> None:
+        now = time.monotonic()
+        if self.last is not None:
+            self.longest = max(self.longest, now - self.last)
+        self.last = now
+        self.frames += 1
+
+    def gone(self, now: float) -> bool:
+        # A replaced connection is closed without a callback, so its being open is asked too.
+        closed = not getattr(self.connection, "is_open", False)
+        return self.ended or (closed and now - self.made > 60)
+
+
+def cause_of(error: Exception | None) -> str:
+    """How a connection ended, from the error's type alone: its text can quote the service.
+
+    A silence costs the messages of the whole server timeout, since the pod didn't know. A close,
+    by a message from the service or by the socket itself, is known at once.
+    """
+    if isinstance(error, TimeoutError):
+        return "silence"
+    if isinstance(error, SignalRProtocolError) or hasattr(error, "rcvd"):
+        return "closed"
+    return "unknown" if error is None else "error"
 
 
 @dataclass
@@ -84,6 +135,78 @@ class RegionTransport(SocketModeTransport):
     """The copied transport, noting which region's socket each activity came through."""
 
     swap: SwapExperiment
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self._watches: list[Watch] = []
+        self._ended: list[tuple[Exception | None, Watch, float]] = []
+
+    def create_connection(
+        self, negotiate_url: str, handlers: SocketConnectionHandlers
+    ) -> SocketConnection:
+        """The copied transport's connection, watched: what arrives on it, and how it ends."""
+        region = next(
+            (
+                geo_socket.geo
+                for geo_socket in getattr(self, "_geos", [])
+                if getattr(geo_socket, "_negotiate_url", None) == negotiate_url
+            ),
+            None,
+        )
+        on_closed = handlers.on_closed
+
+        def closed(error: Exception | None) -> None:
+            watch.ended = True
+            self._ended.append((error, watch, time.monotonic()))
+            del self._ended[:-ENDED_KEPT]
+            on_closed(error)
+
+        connection = super().create_connection(
+            negotiate_url, dataclasses.replace(handlers, on_closed=closed)
+        )
+        watch = Watch(region, connection)
+        # Every frame after the handshake passes through this method of the copied connection,
+        # the service's pings included.
+        handle = getattr(connection, "_handle_hub_message", None)
+        if handle is not None:
+
+            def watched(message: object, *, received_at: float | None = None) -> None:
+                watch.frame()
+                handle(message, received_at=received_at)
+
+            setattr(connection, "_handle_hub_message", watched)  # noqa: B010  # not in its type
+        self._watches.append(watch)
+        return connection
+
+    def ended(self, error: Exception | None) -> dict[str, object]:
+        """How the connection that ended with this error ended, for the `socket lost` line: the
+        cause, the error's type, the close code if the socket gave one, and how long the
+        connection had been silent. No text of the error.
+        """
+        details: dict[str, object] = {
+            "cause": cause_of(error),
+            "error": type(error).__name__ if error is not None else None,
+            "code": getattr(getattr(error, "rcvd", None), "code", None),
+        }
+        for seen, watch, at in reversed(self._ended):
+            if seen is error:
+                details["silent_s"] = round(at - watch.last, 1) if watch.last is not None else None
+                break
+        return details
+
+    def frame_stats(self) -> dict[str, tuple[int, int, float]]:
+        """Per region, since the last call: the connections watched, the frames they received and
+        the longest silence between two frames on one connection.
+        """
+        now = time.monotonic()
+        stats: dict[str, tuple[int, int, float]] = {}
+        for watch in self._watches:
+            region = watch.region or "?"
+            connections, frames, longest = stats.get(region, (0, 0, 0.0))
+            stats[region] = (connections + 1, frames + watch.frames, max(longest, watch.longest))
+            watch.frames, watch.longest = 0, 0.0
+        self._watches = [watch for watch in self._watches if not watch.gone(now)]
+        return stats
 
     @property
     def token_refresh_margin(self) -> float:
@@ -180,6 +303,7 @@ class SocketModeHost:
         # ID of a message whose handling a close cancelled.
         self._last_arrival = time.monotonic()
         self.on_cancelled: Callable[[str | None], None] | None = None
+        self._answered: dict[str, float] = {}  # when each activity's handler returned
         # The negotiate calls go through this client, so that the experiment can leave out the
         # header that names the replaced connection, and learn the token's lifetime. Idle
         # connections are dropped after 20 s: some networks kill them silently (finding 1).
@@ -374,6 +498,7 @@ class SocketModeHost:
         """Runs one envelope through the pipeline and builds the frame to reply with."""
         received_at = int(time.time() * 1000)
         self._last_arrival = time.monotonic()
+        current_envelope.set(envelope.envelope_id)
 
         def reply(status: int, body: object = None) -> ReplyFrame:
             return build_reply_frame(
@@ -424,6 +549,23 @@ class SocketModeHost:
             )
             return reply(500, {"error": "bot handler error"} if invoke else None)
 
+        if activity.id and activity.id not in self._answered:
+            self._answered[activity.id] = time.monotonic()
+            while len(self._answered) > ANSWERED_KEPT:
+                del self._answered[next(iter(self._answered))]
         if invoke:
             return reply(response.status if response else 501, response.body if response else None)
         return reply(200)
+
+    def answered_ago(self, activity_id: str | None) -> float | None:
+        """Seconds since this activity's first copy was answered; None while it is being handled.
+
+        The copied connection sends the reply frame as soon as the handler returns, so this is
+        when the service was acknowledged, to within the send.
+        """
+        at = self._answered.get(activity_id or "")
+        return None if at is None else time.monotonic() - at
+
+    def idle_seconds(self) -> float:
+        """Seconds since a message last arrived on any connection."""
+        return time.monotonic() - self._last_arrival

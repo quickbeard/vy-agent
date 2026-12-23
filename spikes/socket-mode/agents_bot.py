@@ -81,6 +81,7 @@ from agents_host import (  # noqa: E402
     BOT_FRAMEWORK,
     DEFAULT_HANDOFF,
     SocketModeHost,
+    current_envelope,
     current_generation,
     current_region,
 )
@@ -123,6 +124,9 @@ PODSWAP_PERIOD = 20.0
 # for closing and exiting.
 STOP_GRACE_SECONDS = float(os.getenv("STOP_GRACE_SECONDS", "30"))
 STOP_MARGIN_SECONDS = 5.0
+# How often the longest silence on each region's connections is logged: it says how often the
+# service sends anything on an idle connection (research note, finding 13). 0 turns it off.
+FRAMES_SECONDS = float(os.getenv("FRAMES_SECONDS", "600"))
 READ_SECONDS = 20
 SEND_SECONDS = 20
 
@@ -273,6 +277,7 @@ def shape(activity: Activity) -> dict[str, object]:
         "local_time": activity.local_timestamp is not None,
         "region": current_region.get(),
         "gen": current_generation.get(),
+        "envelope": current_envelope.get(),
         **where_marker_is(activity),
         **text_structure(activity),
     }
@@ -508,6 +513,7 @@ async def on_message(context: TurnContext) -> None:
 
     mentioned = activity.is_recipient_mentioned()
     delay = (datetime.now(UTC) - activity.timestamp).total_seconds() if activity.timestamp else None
+    first_done = host.answered_ago(activity.id)
     record(
         "message",
         id=activity.id,
@@ -515,6 +521,12 @@ async def on_message(context: TurnContext) -> None:
         mentioned=mentioned,
         delay_s=round(delay, 2) if delay is not None else None,
         duplicate=activity.id in seen,
+        # For a second copy: how long before it the first was answered (research note, finding 14).
+        **(
+            {"first_done_s": None if first_done is None else round(first_done, 2)}
+            if activity.id in seen
+            else {}
+        ),
         stopping=pod_handover.stopping,  # whether it arrived after the pod was told to stop
         listed=conversation.id in allowed,
         conversation=conversation.id,
@@ -664,8 +676,14 @@ host = SocketModeHost(
         on_ready=lambda geo, _frame: record(
             "socket ready", region=geo, gen=host.transport.generation_of(geo), swap=host.swap.label
         ),
-        on_disconnected=lambda geo, _error, terminal: record(
-            "socket lost", region=geo, terminal=terminal
+        # How it was lost: a silence of the whole server timeout, in which the pod didn't know the
+        # connection was dead, or a close, known at once (research note, finding 13).
+        on_disconnected=lambda geo, error, terminal: record(
+            "socket lost",
+            region=geo,
+            terminal=terminal,
+            **host.transport.ended(error),
+            since_message_s=round(host.idle_seconds(), 1),
         ),
         on_reconnected=lambda geo: record("socket back", region=geo),
     ),
@@ -705,6 +723,23 @@ async def stop_orderly(running: asyncio.Task[None]) -> None:
         running.cancel()
 
 
+async def count_frames(period: float) -> None:
+    """Logs, each period and per region, what the connections received: the frames, the service's
+    pings included, and the longest silence between two frames on one connection.
+    """
+    while True:
+        await asyncio.sleep(period)
+        for region, (connections, frames, longest) in sorted(host.transport.frame_stats().items()):
+            record(
+                "frames",
+                region=region,
+                connections=connections,
+                frames=frames,
+                longest_s=round(longest, 1),
+                seconds=round(period),
+            )
+
+
 async def main() -> None:
     # Silent, as in bot.py, apart from the host's own warnings, which hold no content.
     logging.getLogger().setLevel(logging.CRITICAL)
@@ -718,6 +753,7 @@ async def main() -> None:
         record("handover", role="listening", port=handover.PORT)
         await start_holding_or_standing_by()
     running = asyncio.create_task(host.serve())
+    counting = asyncio.create_task(count_frames(FRAMES_SECONDS)) if FRAMES_SECONDS > 0 else None
     stopping: list[asyncio.Task[None]] = []
 
     def told_to_stop() -> None:
@@ -734,6 +770,8 @@ async def main() -> None:
     print(f"Test chats listed: {len(allowed)}. Stop with Ctrl+C.", flush=True)
     with contextlib.suppress(asyncio.CancelledError):  # the SIGTERM above
         await running
+    if counting is not None:
+        counting.cancel()
     record("stopped")
 
 
