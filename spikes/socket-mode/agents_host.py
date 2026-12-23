@@ -121,6 +121,14 @@ class RegionTransport(SocketModeTransport):
         ]
         await asyncio.gather(*(connection.wait_for_drain(not_before) for connection in connections))
 
+    def in_flight(self) -> int:
+        """How many messages the serving connections are still handling."""
+        return sum(
+            len(getattr(getattr(geo_socket._active, "connection", None), "_inflight", ()))
+            for geo_socket in getattr(self, "_geos", [])
+            if getattr(geo_socket, "_active", None) is not None
+        )
+
     def generation_of(self, geo: str) -> int | None:
         """The generation of a region's serving connection, read from the copied transport."""
         for geo_socket in getattr(self, "_geos", []):
@@ -168,6 +176,10 @@ class SocketModeHost:
         self._replacing: dict[str, str] = {}
         self._start_failed: Exception | None = None
         self._start_finished = asyncio.Event()
+        # For the handover on a stop: when the last envelope arrived, and a callback told the
+        # ID of a message whose handling a close cancelled.
+        self._last_arrival = time.monotonic()
+        self.on_cancelled: Callable[[str | None], None] | None = None
         # The negotiate calls go through this client, so that the experiment can leave out the
         # header that names the replaced connection, and learn the token's lifetime. Idle
         # connections are dropped after 20 s: some networks kill them silently (finding 1).
@@ -252,6 +264,36 @@ class SocketModeHost:
         await self._parked.wait()
         return drained
 
+    def start_parked(self) -> None:
+        """Before `serve`: the host opens no connection until handed some or told to rejoin."""
+        self._may_connect.clear()
+
+    async def park_when_quiet(self, *, quiet: float, most: float) -> tuple[float, bool]:
+        """Closes every connection once they have gone quiet, after their handover.
+
+        Quiet means `quiet` seconds with no envelope arriving and no message still being
+        handled. The wait ends after `most` seconds whatever arrives. Returns how long it took
+        and whether that limit forced the close.
+        """
+        started = time.monotonic()
+        self._may_connect.clear()
+        forced = False
+        while True:
+            now = time.monotonic()
+            idle = now - max(self._last_arrival, started)
+            left = most - (now - started)
+            if idle >= quiet and not self.transport.in_flight():
+                break
+            if left <= 0:
+                forced = True
+                break
+            await asyncio.sleep(min(max(quiet - idle, 0.05), left, 0.25))
+        waited = time.monotonic() - started
+        self._restarting = True
+        await self.transport.stop()
+        await self._parked.wait()
+        return waited, forced
+
     async def take_over(self, ids: dict[str, str], *, within: float = 45.0) -> None:
         """Opens one connection per region, each naming `ids[region]` as the one it replaces.
 
@@ -331,6 +373,7 @@ class SocketModeHost:
     async def handle_envelope(self, envelope: SocketActivityEnvelope) -> ReplyFrame | None:
         """Runs one envelope through the pipeline and builds the frame to reply with."""
         received_at = int(time.time() * 1000)
+        self._last_arrival = time.monotonic()
 
         def reply(status: int, body: object = None) -> ReplyFrame:
             return build_reply_frame(
@@ -369,6 +412,9 @@ class SocketModeHost:
             logger.warning("socket-mode: envelope %s ran past its deadline", envelope.envelope_id)
             return reply(504)
         except asyncio.CancelledError:
+            # A close cancels what is still being handled; the stop's log names the message.
+            if self.on_cancelled is not None:
+                self.on_cancelled(activity.id)
             raise
         except Exception as error:
             logger.warning(

@@ -28,6 +28,13 @@ The probe needs HANDOVER_PEERS, the name that lists every pod's address (the tes
 headless Service), and the port of `handover.py` open between the pods; without it, the bot
 listens on no port.
 
+With HANDOVER_PEERS set, the bot also hands its connections over when it is told to stop (the
+research note, "The handover on a pod's stop"). A bot that starts while another pod holds
+connections opens none and waits up to 90 s to be handed some. On SIGTERM a bot looks for such a
+pod for up to 15 s, gives it its connections by name, goes on handling until they are quiet and
+then closes. STOP_GRACE_SECONDS is the pod's termination grace period (30 if unset): 5 s before
+it ends, the bot closes whatever it is waiting for.
+
 SPIKE_MARKER, if set, is a made-up word to put in a message that someone then quotes or forwards:
 each message's log line then says whether the word is in its text, in its HTML or in a quote's
 preview, as yes or no. With the HTML's tag and attribute names, that shows where another person's
@@ -112,6 +119,10 @@ SWAP_START_SECONDS = 2.0
 # The probe of a handover between pods: PODSWAP_COUNT handovers, PODSWAP_PERIOD seconds apart.
 PODSWAP_COUNT = 50
 PODSWAP_PERIOD = 20.0
+# The handover on a stop: the pod's termination grace period, and what the bot keeps back of it
+# for closing and exiting.
+STOP_GRACE_SECONDS = float(os.getenv("STOP_GRACE_SECONDS", "30"))
+STOP_MARGIN_SECONDS = 5.0
 READ_SECONDS = 20
 SEND_SECONDS = 20
 
@@ -504,6 +515,7 @@ async def on_message(context: TurnContext) -> None:
         mentioned=mentioned,
         delay_s=round(delay, 2) if delay is not None else None,
         duplicate=activity.id in seen,
+        stopping=pod_handover.stopping,  # whether it arrived after the pod was told to stop
         listed=conversation.id in allowed,
         conversation=conversation.id,
         **shape(activity),
@@ -659,7 +671,38 @@ host = SocketModeHost(
     ),
 )
 host.adapter.on_turn_error = on_turn_error
+host.on_cancelled = lambda activity_id: record("cancelled", id=activity_id)
 pod_handover = handover.PodHandover(host, HANDOVER_KEY, record)
+
+
+async def start_holding_or_standing_by() -> None:
+    """Decides, before the host serves, whether this pod connects or stands by (rule 2)."""
+    others = await pod_handover.others(HANDOVER_PEERS)
+    holding = sum(bool(other.get("holding")) for other in others)
+    if not holding:
+        # A first start, or an outage: nothing to be handed, so the pod connects at once.
+        record("handover", role="standby", phase="skipped", peers=len(others))
+        return
+    host.start_parked()
+    record("handover", role="standby", phase="waiting", peers=len(others), holding=holding)
+    task = asyncio.create_task(pod_handover.stand_by())
+    background.add(task)
+    task.add_done_callback(background.discard)
+
+
+async def stop_orderly(running: asyncio.Task[None]) -> None:
+    """Hands the connections over, if a pod is there to take them, then ends the serving."""
+    budget = max(STOP_GRACE_SECONDS - STOP_MARGIN_SECONDS, 1.0)
+    try:
+        if HANDOVER_PEERS:
+            async with asyncio.timeout(budget):
+                await pod_handover.stop(HANDOVER_PEERS, budget=budget)
+    except TimeoutError:
+        record("handover", step="stop", role="forced", after_s=budget)
+    except Exception as error:  # the stop goes on whatever the handover did
+        record("handover", step="stop", role="failed", error=type(error).__name__)
+    finally:
+        running.cancel()
 
 
 async def main() -> None:
@@ -668,13 +711,26 @@ async def main() -> None:
     logging.getLogger("agents_host").setLevel(logging.WARNING)
     if not await network_ok():
         raise SystemExit("Stopped before sending any credential.")
-    # Kubernetes stops a pod with SIGTERM, which a container's first process ignores by default.
-    running = asyncio.create_task(host.serve())
     if HANDOVER_PEERS:
-        # The probe's endpoint; the network policy admits the bot's own pods only.
+        # The handover's endpoint; the network policy admits the bot's own pods only. It listens
+        # before the pod connects or stands by: the deployment's readiness probe is this port.
         await handover.serve(HANDOVER_KEY, pod_handover.answer)
         record("handover", role="listening", port=handover.PORT)
-    asyncio.get_running_loop().add_signal_handler(signal.SIGTERM, running.cancel)
+        await start_holding_or_standing_by()
+    running = asyncio.create_task(host.serve())
+    stopping: list[asyncio.Task[None]] = []
+
+    def told_to_stop() -> None:
+        # Kubernetes stops a pod with SIGTERM, which a container's first process ignores by
+        # default. The line says when the signal came; a second signal ends the bot at once.
+        if stopping:
+            running.cancel()
+            return
+        pod_handover.stopping = True
+        record("stopping")
+        stopping.append(asyncio.create_task(stop_orderly(running)))
+
+    asyncio.get_running_loop().add_signal_handler(signal.SIGTERM, told_to_stop)
     print(f"Test chats listed: {len(allowed)}. Stop with Ctrl+C.", flush=True)
     with contextlib.suppress(asyncio.CancelledError):  # the SIGTERM above
         await running
