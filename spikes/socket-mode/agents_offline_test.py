@@ -5,8 +5,10 @@ uv run --project agents agents_offline_test.py
 """
 
 import asyncio
+import contextlib
 import itertools
 import json
+import logging
 import os
 import subprocess
 import sys
@@ -33,6 +35,7 @@ from aiohttp import web
 from microsoft_agents.authentication.msal import MsalAuth
 from microsoft_agents.hosting.core.security import OutboundHostValidator
 from socket_mode.negotiate import NegotiateError
+from socket_mode.signalr import SignalRProtocolError
 from socket_mode.types import (
     SocketActivityEnvelope,
     SocketConnectionHandlers,
@@ -211,6 +214,9 @@ class FakeConnection:
     async def wait_for_drain(self, not_before: float) -> None:
         await asyncio.sleep(max(not_before - time.monotonic(), 0))
 
+    def _handle_hub_message(self, message: object, *, received_at: float | None = None) -> None:
+        """Where the copied connection passes every frame; the host watches it."""
+
 
 async def renewals(count: int, limit: float) -> list[FakeConnection]:
     """Waits until `count` more connections have been made, and returns them."""
@@ -345,13 +351,16 @@ async def swap_checks(service: str) -> None:
     assert row["gen"] == 2 and row["region"] == "apac", row
 
 
-def fake_host(service: str, geos: tuple[str, ...]) -> agents_host.SocketModeHost:
+def fake_host(
+    service: str, geos: tuple[str, ...], callbacks: SocketModeCallbacks | None = None
+) -> agents_host.SocketModeHost:
     """A host on fake sockets whose negotiate calls go through its own hooks."""
     host = agents_host.SocketModeHost(
         app_id=os.environ["CLIENT_ID"],
         connections=bot.connections,
         on_turn=bot.on_turn,
         host_validator=OutboundHostValidator(["example.test"], enabled=True),
+        callbacks=callbacks,
         geos=geos,
     )
     host.adapter._host_validator = LocalOnly(service)  # type: ignore[assignment]
@@ -681,6 +690,85 @@ async def stop_checks(service: str) -> None:
     assert "not-a-secret" not in json.dumps(events)
 
 
+async def watch_checks(service: str) -> None:
+    """How a socket was lost, the silences on a connection, and the count of its frames."""
+    lost: list[dict[str, object]] = []
+    logging.getLogger("socket_mode").setLevel(logging.CRITICAL)  # its warning of the loss below
+    host = fake_host(
+        service,
+        ("apac",),
+        SocketModeCallbacks(
+            on_disconnected=lambda geo, error, _terminal: lost.append(
+                {"region": geo, **host.transport.ended(error)}
+            )
+        ),
+    )
+    serving = asyncio.create_task(host.serve())
+    try:
+        deadline = time.monotonic() + 5
+        while "apac" not in open_of(host):
+            assert time.monotonic() < deadline, "the fake socket never opened"
+            await asyncio.sleep(0.01)
+        connection = open_of(host)["apac"]
+        ping = {"type": 6}
+        connection._handle_hub_message(ping)
+        await asyncio.sleep(0.05)
+        connection._handle_hub_message(ping)
+        await asyncio.sleep(0.2)
+        connection._handle_hub_message(ping)
+        counted = host.transport.frame_stats()
+        assert list(counted) == ["apac"], counted
+        connections, frames, longest = counted["apac"]
+        assert (connections, frames) == (1, 3) and 0.19 < longest < 0.5, counted
+        assert host.transport.frame_stats()["apac"] == (1, 0, 0.0), "a count wasn't started again"
+
+        # A silence: the transport's timeout ends the connection, and the line says so.
+        await asyncio.sleep(0.1)
+        silence = TimeoutError()
+        connection.handlers.on_closed(silence)
+        deadline = time.monotonic() + 5
+        while not lost:
+            assert time.monotonic() < deadline, "a lost socket wasn't reported"
+            await asyncio.sleep(0.01)
+        assert lost[0]["region"] == "apac" and lost[0]["cause"] == "silence", lost
+        assert lost[0]["error"] == "TimeoutError" and lost[0]["code"] is None, lost
+        assert isinstance(lost[0]["silent_s"], float) and 0.1 <= lost[0]["silent_s"] < 1, lost
+    finally:
+        serving.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await serving
+
+    # A close, by the service's own message or by the socket, is known at once. No text is kept.
+    said = SignalRProtocolError("marker-text")
+    assert host.transport.ended(said) == {
+        "cause": "closed",
+        "error": "SignalRProtocolError",
+        "code": None,
+    }
+
+    class CutError(Exception):
+        rcvd = type("Close", (), {"code": 1006})()
+
+    cut = host.transport.ended(CutError("marker-text"))
+    assert cut == {"cause": "closed", "error": "CutError", "code": 1006}, cut
+    assert host.transport.ended(None)["cause"] == "unknown"
+
+    # The copied connection itself, never started: a ping through it is counted as a frame.
+    host.transport._connection_factory = None
+    real = host.transport.create_connection(
+        "https://apac.example.test/negotiate",
+        SocketConnectionHandlers(
+            on_activity=host.handle_envelope, on_ready=lambda _frame: None, on_closed=lost.append
+        ),
+    )
+    assert type(real).__name__ == "SignalRSocketConnection", type(real)
+    host.transport.frame_stats()
+    real._handle_hub_message({"type": 6})  # type: ignore[attr-defined]
+    real._handle_hub_message({"type": 6})  # type: ignore[attr-defined]
+    assert sum(frames for _, frames, _ in host.transport.frame_stats().values()) == 2
+    assert host.transport.ended(ValueError("marker-text"))["cause"] == "error"
+
+
 def stops_on_sigterm(module: str, first_slow_import: str) -> None:
     """A bot told to stop while still starting exits at once and cleanly.
 
@@ -730,6 +818,15 @@ async def main() -> None:
     assert len(sent) == 1 and sent[0][2]["text"] == "pong", sent
     assert "/v3/conversations/" in sent[0][1] and "isTargetedActivity" not in sent[0][1], sent
     assert await deliver(message(1, "ping", service)) == [], "a duplicate was answered"
+    # Each copy's line names its envelope, and the second says how long ago the first was answered.
+    first, second = (
+        row
+        for row in map(json.loads, bot.RESULTS.read_text().splitlines())
+        if row["event"] == "message" and row["id"] == "1"
+    )
+    assert first["envelope"] == "1" and "first_done_s" not in first, first
+    assert second["duplicate"] is True and second["envelope"] == "1", second
+    assert 0 <= second["first_done_s"] < 5, second
 
     sent = await deliver(message(2, "private", service))
     assert len(sent) == 1 and "isTargetedActivity=true" in sent[0][1], sent
@@ -874,6 +971,7 @@ async def main() -> None:
     await swap_checks(service)
     await handover_checks(service)
     await stop_checks(service)
+    await watch_checks(service)
 
     log = bot.RESULTS.read_text()
     rows = [json.loads(line) for line in log.splitlines()]
