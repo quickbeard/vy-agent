@@ -16,7 +16,7 @@ import contextlib
 import dataclasses
 import logging
 import time
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Any
@@ -140,6 +140,12 @@ class RegionTransport(SocketModeTransport):
         super().__init__(*args, **kwargs)
         self._watches: list[Watch] = []
         self._ended: list[tuple[Exception | None, Watch, float]] = []
+        # What the bot is told, so that a message missing against Graph's list can be placed: a
+        # connection being made, an activity frame as it arrives, and an activity the copied
+        # transport refuses, which it does without a line (research note, finding 15).
+        self.on_connecting: Callable[..., None] | None = None
+        self.on_arrival: Callable[..., None] | None = None
+        self.on_refused: Callable[..., None] | None = None
 
     def create_connection(
         self, negotiate_url: str, handlers: SocketConnectionHandlers
@@ -154,6 +160,12 @@ class RegionTransport(SocketModeTransport):
             None,
         )
         on_closed = handlers.on_closed
+        if self.on_connecting is not None:
+            # A renewal names the connection it replaces; a first connection, a reconnect and a
+            # takeover's connection come without that callback.
+            self.on_connecting(
+                region=region, renewal=handlers.get_connection_id_to_replace is not None
+            )
 
         def closed(error: Exception | None) -> None:
             watch.ended = True
@@ -172,11 +184,51 @@ class RegionTransport(SocketModeTransport):
 
             def watched(message: object, *, received_at: float | None = None) -> None:
                 watch.frame()
+                self._arrived(region, connection, message)
                 handle(message, received_at=received_at)
 
             setattr(connection, "_handle_hub_message", watched)  # noqa: B010  # not in its type
         self._watches.append(watch)
         return connection
+
+    def _arrived(self, region: str | None, connection: object, message: object) -> None:
+        """Tells the bot of an activity frame as it arrives, before the copied connection handles
+        it: the envelope's and the activity's IDs and the activity's type, never its content, and
+        whether the connection's ready frame has come. The copied transport hands on only what
+        arrives on a connection that is ready, and drops the rest without a line.
+        """
+        if self.on_arrival is None:
+            return
+        try:
+            if not isinstance(message, Mapping) or message.get("type") != 1:
+                return
+            target, arguments = message.get("target"), message.get("arguments")
+            if not isinstance(target, str) or target.lower() != "activity":
+                return
+            argument = arguments[0] if isinstance(arguments, list) and arguments else None
+            fields = argument if isinstance(argument, Mapping) else {}
+
+            def field(source: Mapping[str, object], name: str) -> object:
+                # The service spells a field in camelCase or in PascalCase.
+                return source.get(name, source.get(name[:1].upper() + name[1:]))
+
+            activity = field(fields, "payload")
+            if not isinstance(activity, Mapping):
+                activity = field(fields, "activity")
+            if not isinstance(activity, Mapping):
+                activity = {}
+            ready = getattr(connection, "_ready", None)
+            identifier, kind = activity.get("id"), activity.get("type")
+            envelope = field(fields, "envelopeId")
+            self.on_arrival(
+                envelope=envelope if isinstance(envelope, str) else None,
+                activity=identifier if isinstance(identifier, str) else None,
+                kind=kind if isinstance(kind, str) else None,
+                region=region,
+                ready=bool(ready is not None and ready.done()),
+            )
+        except Exception as error:  # a frame the bot can't describe is still handled
+            logger.warning("socket-mode: an arriving frame wasn't logged: %s", type(error).__name__)
 
     def ended(self, error: Exception | None) -> dict[str, object]:
         """How the connection that ended with this error ended, for the `socket lost` line: the
@@ -229,6 +281,16 @@ class RegionTransport(SocketModeTransport):
     ) -> ReplyFrame | None:
         current_region.set(geo_socket.geo)
         current_generation.set(generation)
+        if self.on_refused is not None and not geo_socket.can_dispatch(generation):
+            # The copied transport returns nothing for it and logs nothing: the connection isn't
+            # the region's serving one yet, or no longer, or the transport is stopping.
+            self.on_refused(
+                envelope=envelope.envelope_id,
+                region=geo_socket.geo,
+                gen=generation,
+                serving=self.generation_of(geo_socket.geo),
+                accepting=self.accepting,
+            )
         return await super().dispatch(geo_socket, generation, envelope)
 
     def connection_ids(self) -> dict[str, str]:
@@ -521,9 +583,15 @@ class SocketModeHost:
         declared = envelope.protocol_version
         if declared is not None and declared > SOCKET_MODE_PROTOCOL_VERSION:
             # A newer protocol may change what a reply means, so it is refused before any work.
+            logger.warning(
+                "socket-mode: envelope %s declared protocol version %s",
+                envelope.envelope_id,
+                declared,
+            )
             return reply(400, {"error": f"unsupported protocolVersion {declared}"})
         raw = read_envelope_activity(envelope)
         if raw is None:
+            logger.warning("socket-mode: envelope %s held no activity", envelope.envelope_id)
             return None
         invoke = is_invoke_envelope(envelope)
         try:
@@ -532,6 +600,9 @@ class SocketModeHost:
             logger.warning("socket-mode: envelope %s held no valid activity", envelope.envelope_id)
             return reply(400)
         if not activity.type or not activity.conversation or not activity.conversation.id:
+            logger.warning(
+                "socket-mode: envelope %s lacked a type or a conversation", envelope.envelope_id
+            )
             return reply(400)
         if not self.adapter.reply_host_allowed(activity.service_url):
             # Replies would carry the bot's token there, so the turn never runs.

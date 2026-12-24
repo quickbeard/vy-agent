@@ -792,6 +792,136 @@ async def watch_checks(service: str) -> None:
     assert host.transport.ended(ValueError("marker-text"))["cause"] == "error"
 
 
+async def arrival_checks(service: str) -> None:
+    """Where a missing message went: a line for each connection made, for each activity frame as
+    it arrives, for each activity the transport refuses, for the transport's own warnings, and
+    for the first token.
+    """
+    connecting: list[dict[str, object]] = []
+    arrived: list[dict[str, object]] = []
+    refused: list[dict[str, object]] = []
+    warned: list[str] = []
+
+    class Warned(logging.Handler):
+        def emit(self, record: logging.LogRecord) -> None:
+            warned.append(record.getMessage())
+
+    listening = Warned()
+    logging.getLogger("agents_host").addHandler(listening)
+    host = fake_host(service, ("apac",))
+    host.transport.on_connecting = lambda **seen: connecting.append(seen)
+    host.transport.on_arrival = lambda **seen: arrived.append(seen)
+    host.transport.on_refused = lambda **seen: refused.append(seen)
+    serving = asyncio.create_task(host.serve())
+    try:
+        deadline = time.monotonic() + 5
+        while "apac" not in open_of(host):
+            assert time.monotonic() < deadline, "the fake socket never opened"
+            await asyncio.sleep(0.01)
+        connection = open_of(host)["apac"]
+        assert connecting == [{"region": "apac", "renewal": False}], connecting
+
+        # An activity frame is told as it arrives, in either spelling, with no content; a ping
+        # is not. Before the ready frame it is told too, and says so.
+        frame = {
+            "type": 1,
+            "target": "Activity",
+            "arguments": [
+                {"EnvelopeId": "e-1", "Payload": {"type": "message", "id": "77", "text": "zz"}}
+            ],
+        }
+        connection._handle_hub_message(frame)
+        connection._handle_hub_message({"type": 6})
+        ready = asyncio.get_running_loop().create_future()
+        ready.set_result(None)
+        connection._ready = ready  # type: ignore[attr-defined]  # as the copied connection has it
+        late = {"envelopeId": "e-2", "activity": {"type": "invoke", "id": 5}}
+        connection._handle_hub_message({"type": 1, "target": "activity", "arguments": [late]})
+        connection._handle_hub_message({"type": 1, "target": "activity", "arguments": "odd"})
+        connection._handle_hub_message({"type": 1, "target": "SocketReady", "arguments": [{}]})
+        assert arrived == [
+            {
+                "envelope": "e-1",
+                "activity": "77",
+                "kind": "message",
+                "region": "apac",
+                "ready": False,
+            },
+            {
+                "envelope": "e-2",
+                "activity": None,
+                "kind": "invoke",
+                "region": "apac",
+                "ready": True,
+            },
+            {"envelope": None, "activity": None, "kind": None, "region": "apac", "ready": True},
+        ], arrived
+
+        # What the copied transport refuses without a line gets one: an activity from a
+        # connection that isn't the region's serving one. One from the serving connection gets
+        # none, and here it holds no activity, which the host now says.
+        region = host.transport._geos[0]  # type: ignore[attr-defined]
+        serving_now = host.transport.generation_of("apac")
+        assert await host.transport.dispatch(region, 99, envelope(50, {})) is None
+        assert refused == [
+            {
+                "envelope": "50",
+                "region": "apac",
+                "gen": 99,
+                "serving": serving_now,
+                "accepting": True,
+            }
+        ], refused
+        assert serving_now is not None
+        assert await host.transport.dispatch(region, serving_now, envelope(51, {})) is None
+        assert len(refused) == 1, refused
+        assert warned == ["socket-mode: envelope 51 held no activity"], warned
+    finally:
+        logging.getLogger("agents_host").removeHandler(listening)
+        serving.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await serving
+
+    def rows(event: str) -> list[dict[str, object]]:
+        lines = map(json.loads, bot.RESULTS.read_text().splitlines())
+        return [row for row in lines if row["event"] == event]
+
+    # The copied transport's warnings: its fixed words and the error's type, and no more.
+    transport_log = logging.getLogger("socket_mode")
+    level, propagate = transport_log.level, transport_log.propagate
+    bot.log_transport_warnings()
+    bot.log_transport_warnings()  # twice adds one handler
+    try:
+        logging.getLogger("socket_mode.connection").warning(
+            "Socket Mode activity handler raised %s",
+            "marker-text",
+            exc_info=ValueError("marker-text"),
+        )
+        logging.getLogger("socket_mode.connection").info("not a warning")
+    finally:
+        transport_log.setLevel(level)
+        transport_log.propagate = propagate
+    told = rows("transport warning")
+    assert len(told) == 1, told
+    assert told[0]["source"] == "socket_mode.connection" and told[0]["error"] == "ValueError", told
+    assert told[0]["what"] == "Socket Mode activity handler raised %s", told
+
+    # The first token, fetched before the pod listens: how long it took, and a failure's type.
+    await bot.fetch_first_token()
+
+    async def failing() -> str:
+        raise ConnectionError("marker-text")
+
+    bot.host.bot_token = failing  # type: ignore[method-assign]
+    try:
+        await bot.fetch_first_token()
+    finally:
+        del bot.host.bot_token
+    first, second = rows("first token")
+    assert first["error"] is None and 0 <= first["seconds"] < 5, first  # type: ignore[operator]
+    assert second["error"] == "ConnectionError", second
+
+
 def stops_on_sigterm(module: str, first_slow_import: str) -> None:
     """A bot told to stop while still starting exits at once and cleanly.
 
@@ -995,6 +1125,7 @@ async def main() -> None:
     await handover_checks(service)
     await stop_checks(service)
     await watch_checks(service)
+    await arrival_checks(service)
 
     log = bot.RESULTS.read_text()
     rows = [json.loads(line) for line in log.splitlines()]
