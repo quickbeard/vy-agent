@@ -690,7 +690,61 @@ host = SocketModeHost(
 )
 host.adapter.on_turn_error = on_turn_error
 host.on_cancelled = lambda activity_id: record("cancelled", id=activity_id)
+# Where a message missing against Graph's list went (research note, findings 15 and 16): a line
+# for each connection being made, for each activity frame as it arrives, before anything handles
+# it, and for each activity the copied transport refuses, which it does without a line.
+host.transport.on_connecting = lambda **seen: record("connecting", **seen)
+host.transport.on_arrival = lambda **seen: record("arrived", **seen)
+host.transport.on_refused = lambda **seen: record("refused", **seen)
 pod_handover = handover.PodHandover(host, HANDOVER_KEY, record)
+
+
+def transport_warning(entry: logging.LogRecord) -> None:
+    """One warning of the copied transport as a line of the bot's own: which module warned, the
+    warning's fixed words and the error's type. Its arguments and the error's text are left out,
+    since they can hold a connection's address or quote the service.
+    """
+    error = entry.exc_info[1] if entry.exc_info else None
+    record(
+        "transport warning",
+        source=entry.name,
+        error=type(error).__name__ if error is not None else None,
+        what=str(entry.msg)[:80],
+    )
+
+
+class TransportWarnings(logging.Handler):
+    def emit(self, record: logging.LogRecord) -> None:
+        transport_warning(record)
+
+
+def log_transport_warnings() -> None:
+    """Lets the copied transport's warnings through as `transport warning` lines, and nowhere
+    else: one of them is the only sign of an activity whose handling raised inside it.
+    """
+    transport_log = logging.getLogger("socket_mode")
+    transport_log.setLevel(logging.WARNING)
+    transport_log.propagate = False
+    if not any(isinstance(handler, TransportWarnings) for handler in transport_log.handlers):
+        transport_log.addHandler(TransportWarnings())
+
+
+async def fetch_first_token() -> None:
+    """Fetches the bot's token once, before the pod listens, connects or stands by.
+
+    The Agents SDK builds its MSAL client on the event loop the first time a token is asked for,
+    and MSAL then fetches the tenant's configuration in a blocking call with no timeout. A pod
+    standing by would otherwise pay for that in the middle of another pod's stop, deaf for as long
+    as it takes (research note, finding 15). Here nothing waits on the pod yet, and the line says
+    how long it took. A failure is left to the connecting that follows, which reports it.
+    """
+    started = time.monotonic()
+    error: str | None = None
+    try:
+        await host.bot_token()
+    except Exception as failure:
+        error = type(failure).__name__
+    record("first token", seconds=round(time.monotonic() - started, 2), error=error)
 
 
 async def start_holding_or_standing_by() -> None:
@@ -751,11 +805,14 @@ async def count_frames(period: float) -> None:
 
 
 async def main() -> None:
-    # Silent, as in bot.py, apart from the host's own warnings, which hold no content.
+    # Silent, as in bot.py, apart from the host's own warnings, which hold no content, and the
+    # copied transport's, by their fixed words alone.
     logging.getLogger().setLevel(logging.CRITICAL)
     logging.getLogger("agents_host").setLevel(logging.WARNING)
+    log_transport_warnings()
     if not await network_ok():
         raise SystemExit("Stopped before sending any credential.")
+    await fetch_first_token()
     if HANDOVER_PEERS:
         # The handover's endpoint; the network policy admits the bot's own pods only. It listens
         # before the pod connects or stands by: the deployment's readiness probe is this port.
