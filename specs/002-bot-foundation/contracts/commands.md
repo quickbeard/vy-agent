@@ -22,9 +22,14 @@ What a delivery path offers the composition root:
 
 ```python
 class Delivery(Protocol):
-    async def start(self, handling: Handling) -> None: ...   # returns once it can take activities, or stands by
-    async def stop(self, budget: float) -> None: ...         # the path's part of the stop sequence
-    def readiness(self) -> Readiness: ...                    # computed from state, never a timer
+    # Returns once the path can take activities, or stands by.
+    async def start(self, handling: Handling) -> None: ...
+
+    # The path's part of the stop sequence.
+    async def stop(self, budget: float) -> None: ...
+
+    # Computed from state, never a timer.
+    def readiness(self) -> Readiness: ...
 ```
 
 A third path, such as a relay, is a third implementation of `Delivery` (the spec's assumptions).
@@ -33,6 +38,7 @@ A third path, such as a relay, is a third implementation of `Delivery` (the spec
 
 ```python
 Handler = Callable[[Request, Replier], Awaitable[None]]
+
 
 class Commands(Protocol):
     def register(self, name: str, handler: Handler) -> None: ...
@@ -45,7 +51,8 @@ class Commands(Protocol):
 
 ```python
 class Replier(Protocol):
-    async def send(self, text: str) -> None: ...   # plain text, to the conversation the request came from
+    # Plain text, to the conversation the request came from.
+    async def send(self, text: str) -> None: ...
 ```
 
 - `send` posts plain text with no entities, so nothing a person typed can become a mention, a link preview or a card.
