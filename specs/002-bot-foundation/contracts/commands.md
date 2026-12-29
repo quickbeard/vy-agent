@@ -1,0 +1,85 @@
+# Contract: the delivery interface and commands
+
+Two interfaces of the core. A delivery path is written against the first; a feature that adds a command is written against the second and touches nothing else (FR-002, FR-008). Signatures are a sketch in Python; the types are in [data-model.md](../data-model.md).
+
+## The delivery interface
+
+What a delivery path calls. Both paths call both, in this order, and nothing behind them knows which path called.
+
+```python
+class Handling(Protocol):
+    def admit(self, inbound: Inbound) -> Admission: ...
+    async def handle(self, inbound: Inbound, replier: Replier) -> Outcome: ...
+```
+
+- A path builds an `Inbound` only from an activity it has authenticated (step 1 of FR-066): on the HTTPS path a request whose Bot Service token validated, on the socket path a frame from a connection Vy opened. In the local mode step 1 is skipped (FR-018).
+- `admit` runs steps 2 to 4. It is synchronous and does nothing slow. Its result decides the acknowledgement: an activity from another tenant is refused (HTTP 403, or the reply frame's 403), and every other activity is acknowledged, whatever becomes of it.
+- The path acknowledges, then starts `handle` as a tracked task. On the socket path an activity may wait between the two calls for its connection's ready frame (FR-053).
+- `handle` runs steps 5 to 9 and never raises: a failure is the outcome `failed`.
+- An invoke is answered by the path with "not implemented" (the spec's assumptions), and counted by type.
+
+What a delivery path offers the composition root:
+
+```python
+class Delivery(Protocol):
+    async def start(self, handling: Handling) -> None: ...   # returns once it can take activities, or stands by
+    async def stop(self, budget: float) -> None: ...         # the path's part of the stop sequence
+    def readiness(self) -> Readiness: ...                    # computed from state, never a timer
+```
+
+A third path, such as a relay, is a third implementation of `Delivery` (the spec's assumptions).
+
+## Registering a command
+
+```python
+Handler = Callable[[Request, Replier], Awaitable[None]]
+
+class Commands(Protocol):
+    def register(self, name: str, handler: Handler) -> None: ...
+```
+
+- A name is one word, matched without regard to case against the first word after Vy's mention, or the first word of a one-on-one message. Nothing is guessed: a word that is not a registered name gets the fixed line that lists the names (FR-007).
+- Registration happens once, in the composition root, before Vy takes an activity. Registering a name twice is an error at start.
+- The handler is given a `Request` (who asked, where, the conversation's kind, the text after the command word, the activity's ID) and a `Replier`. It is not given the activity, the path, the mentions or the SDK.
+- A handler that raises, or that outlives `VY_HANDLER_SECONDS`, ends in the outcome `failed`: the requester gets the fixed error, and the failure is recorded by the exception's type, never its text (FR-012).
+
+```python
+class Replier(Protocol):
+    async def send(self, text: str) -> None: ...   # plain text, to the conversation the request came from
+```
+
+- `send` posts plain text with no entities, so nothing a person typed can become a mention, a link preview or a card.
+- It may be called more than once, and after the activity was acknowledged.
+- Private delivery, editing and deleting are spec 004's additions to this interface.
+
+## Text clean-up, before a command is matched
+
+In this order (FR-006), on the message's text and never on its HTML or a quote's preview:
+
+1. each mention of Vy is removed, by the text its entity gives;
+2. each quote placeholder whose ID is the ID of a quoted-reply entity on the same message is removed, wherever it sits and however many there are;
+3. surrounding white space is trimmed.
+
+Any other tag of a placeholder's form stays as text. Mentions of other people stay as text.
+
+## Vy's fixed lines in this feature
+
+In English (the spec's assumptions). None carries content from a message.
+
+| When | Line |
+|---|---|
+| No registered command matched | "I don't know that command. I can do: `<names>`." |
+| The switch is on | "Vy is switched off for now. Please try again later." |
+| A handler failed | "Something went wrong on my side. Please try again." |
+| The text is over the limit | "That message is too long for me to handle." |
+
+The wording may change in implementation; that each is fixed, short and free of content may not.
+
+## The two diagnostic commands
+
+Registered only when the environment is not `production` (FR-060).
+
+| Command | Where | Reply |
+|---|---|---|
+| `echo <text>` | anywhere Vy is addressed | `<text>` as plain text, cut at 1,000 characters |
+| `read` | a group chat | three counts: messages read, members, members with a visible-history date. In a one-on-one chat, a line that says it works in group chats |
