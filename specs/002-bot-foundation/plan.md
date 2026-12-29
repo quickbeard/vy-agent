@@ -142,7 +142,12 @@ tests/
 ├── outbound/
 ├── state/                   # one contract suite, run against both stores
 ├── guards/
-├── standins/                # Teams' socket service, the reply service, signing keys, the silent proxy
+├── standins/                # Teams' socket service, the reply service, signing keys, a TLS host, the silent proxy
+├── test_settings.py         # FR-023 and every rule of the settings contract
+├── test_startup.py          # the refusals to start
+├── test_health.py           # FR-027, FR-038
+├── test_stop.py             # FR-026, FR-039
+├── test_registration.py     # FR-008
 ├── test_canary.py           # FR-029
 ├── test_import_boundary.py  # FR-032, SC-010
 ├── test_manifest.py         # FR-033, FR-034

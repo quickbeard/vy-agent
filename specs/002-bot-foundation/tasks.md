@@ -46,7 +46,7 @@ Single project in the src layout: `src/vy_agent/`, `tests/`, `scripts/`, `teams/
 
 **⚠️ CRITICAL**: no user story work starts until this phase is complete
 
-- [ ] T008 [P] Write the tests of every rule of contracts/settings.md in `tests/test_settings.py`: the environment's and the delivery's values, all three credentials or none, the local mode's refusals, `production` with a list and with no credentials, the list's form, the claim's life against the update window, the store's address with and without a query string, and an error that names the setting and never a value (FR-015, FR-016, FR-018, FR-023, FR-024, R19)
+- [ ] T008 [P] Write the tests of every rule of contracts/settings.md in `tests/test_settings.py`: the environment's and the delivery's values, all three credentials or none, the local mode's refusals, `production` with a list and with no credentials, the list's form, the claim's life against the update window, the grace period's default for each delivery path, the store's address with and without a query string, and an error that names the setting and never a value (FR-015, FR-016, FR-018, FR-023, FR-024, R19)
 - [ ] T009 Implement `Settings` and the formatting of its errors in `src/vy_agent/settings.py` (FR-023, R19)
 - [ ] T010 [P] Write the tests of the log's field list and of the silencing of libraries' messages, the copied transport's loggers included, in `tests/observability/test_logging.py` (FR-028, R18)
 - [ ] T011 Implement `src/vy_agent/observability/logging.py`: one JSON line for each event, only the fields of contracts/logs-and-counts.md, libraries' messages replaced by the logger's name and the exception's type, an unhandled exception written as its type and place (FR-028, R18)
@@ -63,7 +63,7 @@ Single project in the src layout: `src/vy_agent/`, `tests/`, `scripts/`, `teams/
 - [ ] T022 Implement `src/vy_agent/outbound/sign_in.py`: the MSAL client on a session of Vy's own, and the Agents SDK's connection and token-provider protocols on top of it (FR-044, R5)
 - [ ] T023 Confirm fact 4, then implement the client factory for the SDK's adapter in `src/vy_agent/outbound/reply.py` on one shared connector, with a test in `tests/outbound/test_reply.py` that two turns use one connection to the reply host (FR-021, R6)
 - [ ] T024 Confirm fact 8, then write the stand-in that stops passing bytes without closing in `tests/standins/silent_proxy.py` and the test of a dead idle connection for each outbound client in `tests/outbound/test_dead_connection.py` (FR-021, SC-009, R23)
-- [ ] T025 [P] Add `scripts/ci/platforms.sh` and the CI workflow `platforms.yml`, which run T024's test natively on Linux, macOS and Windows (FR-021, SC-009)
+- [ ] T025 [P] Add `scripts/ci/platforms.sh` and the CI workflow `platforms.yml`, which run T024's test natively on Linux, macOS and Windows; the workflow's actions are pinned by commit, and anything it downloads is checked against its release checksum (constitution, Technology Constraints) (FR-021, SC-009)
 
 **Checkpoint**: settings, logs, both stores and every outbound client exist and are tested; the stories can begin
 
@@ -91,7 +91,7 @@ Single project in the src layout: `src/vy_agent/`, `tests/`, `scripts/`, `teams/
 - [ ] T032 [P] [US1] Implement text clean-up in `src/vy_agent/core/text.py` (FR-006)
 - [ ] T033 [P] [US1] Implement the registry and the router in `src/vy_agent/core/commands.py`, with the fixed lines of contracts/commands.md (FR-007, FR-008)
 - [ ] T034 [P] [US1] Implement the table of requests in flight in `src/vy_agent/core/inflight.py` (FR-026, R3; data-model.md "In-flight table")
-- [ ] T035 [US1] Implement `admit` and `handle` in `src/vy_agent/core/handling.py`: the order of FR-066, the claim after the addressed check, the fixed error for a handler that fails, and the time limit of a handler's task (FR-005, FR-009 to FR-012, FR-066, R2, R3)
+- [ ] T035 [US1] Implement `admit` and `handle` in `src/vy_agent/core/handling.py`: the order of FR-066, an activity with no ID dropped as data-model.md `Inbound.id` says, the claim after the addressed check, the fixed error for a handler that fails, and the time limit of a handler's task (FR-005, FR-009 to FR-012, FR-066, R2, R3)
 - [ ] T036 [US1] Implement the Teams adapter in `src/vy_agent/teams/inbound.py`, with the rule for `Inbound.sender_kind` that data-model.md gives (R2)
 - [ ] T037 [US1] Confirm facts 2 and 3 against a stand-in for the reply service in `tests/standins/reply_service.py`, then implement the turn function and the proactive `Replier` in `src/vy_agent/teams/turn.py`: text format plain, no entities, and the SDK's default error handler replaced (FR-003, FR-012, R3, R4, contracts/commands.md)
 - [ ] T038 [US1] Confirm fact 7, then implement the embedded server in `src/vy_agent/delivery/http/server.py` and `POST /api/messages` in `src/vy_agent/delivery/http/messaging.py` for the local mode: acknowledge with 202, then handle; 400 and 501 as contracts/http.md gives them (FR-001, FR-002, FR-003, FR-037, R8)
@@ -127,7 +127,7 @@ Single project in the src layout: `src/vy_agent/`, `tests/`, `scripts/`, `teams/
 - [ ] T052 [US2] Implement the decline switch in `src/vy_agent/guards/decline.py` and wire it at step 8 and into readiness (FR-017, R11; data-model.md "The decline switch's state")
 - [ ] T053 [US2] Implement the local mode's detection and refusals in `src/vy_agent/guards/local_mode.py` and call it from `src/vy_agent/app.py` (FR-018, R19)
 - [ ] T054 [US2] Implement the limits: the body's in `src/vy_agent/delivery/http/messaging.py`, the text's, the bound on requests and the bounds on fixed lines in `src/vy_agent/core/handling.py` and `src/vy_agent/core/inflight.py` (FR-068, FR-071, R3)
-- [ ] T055 [US2] Check the reply address before any reply in `src/vy_agent/teams/turn.py`, with `src/vy_agent/outbound/hosts.py` (FR-019, R6)
+- [ ] T055 [US2] Check the reply address, data-model.md `Inbound.reply_host`, before any reply in `src/vy_agent/teams/turn.py`, with `src/vy_agent/outbound/hosts.py` (FR-019, R6)
 - [ ] T056 [US2] Write the canary in `tests/test_canary.py` with both markers, for every case this phase can reach: the fields of a message that is answered, one whose handler fails, one not addressed, one from an unlisted conversation, the decline notice, a text over the limit, an invoke's value, and the store's password in an address that fails validation and in a store that refuses the connection (FR-022, FR-029)
 
 **Checkpoint**: stories 1 and 2 hold together; the HTTPS path is complete on loopback
@@ -153,7 +153,7 @@ Single project in the src layout: `src/vy_agent/`, `tests/`, `scripts/`, `teams/
 - [ ] T062 [US3] Implement the health listener, the readiness computed from state and the `probe` subcommand in `src/vy_agent/health.py` and `src/vy_agent/__main__.py` (FR-027, FR-038, R16, contracts/http.md)
 - [ ] T063 [US3] Implement the stop: the handler in the first statements of `src/vy_agent/__main__.py`, and the stop sequence with one budget in `src/vy_agent/app.py` and `src/vy_agent/delivery/http/server.py` (FR-025, FR-026, FR-039, R17)
 - [ ] T064 [US3] Write `Dockerfile` and `.dockerignore`: two stages, base images pinned by digest, `tini` as the entry point, a numeric user without root rights, no `pip`, no secret (FR-030, R21)
-- [ ] T065 [US3] Write `scripts/ci/image.sh` and the CI workflow `image.yml`: build, start with no credentials, probe, stop, a signal in the first second, and Trivy over the image; say in `README.md` that the job is to be made a required check (FR-031, R21)
+- [ ] T065 [US3] Write `scripts/ci/image.sh` and the CI workflow `image.yml`: build, start with no credentials, probe, stop, a signal in the first second, and Trivy over the image; the workflow's actions are pinned by commit, and anything it downloads is checked against its release checksum (constitution, Technology Constraints). Once the workflow has run, the repository's maintainer makes the job a required check on `dev` and `main`, and `README.md` lists it among the gates (FR-031, R21)
 - [ ] T066 [US3] Add to `tests/test_canary.py` the case of a request unfinished when the pod stops (FR-029)
 
 **Checkpoint**: `scripts/ci/image.sh` passes (quickstart.md part 3)
@@ -169,8 +169,8 @@ Single project in the src layout: `src/vy_agent/`, `tests/`, `scripts/`, `teams/
 ### Groundwork for User Story 4
 
 - [ ] T067 [US4] Copy Microsoft's seven transport files unchanged into `src/vy_agent/delivery/socket/transport/` with `LICENSE` and a `README.md` that names the tag and commit and says how to copy a newer one; add `tests/delivery/socket/test_transport_copy.py`, which holds each file to its recorded checksum; run Semgrep once over the folder and keep its findings with the pull request (FR-042, R13)
-- [ ] T068 [P] [US4] Add `scripts/ci/transport_drift.sh` and the scheduled CI workflow `transport-drift.yml`, which compare the seven files with the latest release of `microsoft/teams.py` (R13)
-- [ ] T069 [US4] Write the stand-in for Teams' socket service in `tests/standins/socket_service.py`, from the prototype's offline test: both negotiate steps and a SignalR socket that can send an activity before the ready frame, send an update in place of a message, go silent, close, refuse over the limit, and answer with SignalR's own redirect (R23, R25)
+- [ ] T068 [P] [US4] Add `scripts/ci/transport_drift.sh` and the scheduled CI workflow `transport-drift.yml`, which compare the seven files with the latest release of `microsoft/teams.py`; the workflow's actions are pinned by commit, and anything it downloads is checked against its release checksum (constitution, Technology Constraints) (R13)
+- [ ] T069 [US4] Write the stand-in for Teams' socket service in `tests/standins/socket_service.py`, from the prototype's offline test, `spikes/socket-mode/agents_offline_test.py`, read from the history at the commit R25 names if T109 came first: both negotiate steps and a SignalR socket that can send an activity before the ready frame, send an update in place of a message, go silent, close, refuse over the limit, and answer with SignalR's own redirect (R23, R25)
 - [ ] T070 [US4] Confirm facts 5 and 6 against the stand-in in `tests/delivery/socket/test_transport_facts.py` (R13)
 
 ### Tests for User Story 4 (required) ⚠️
@@ -180,19 +180,19 @@ Single project in the src layout: `src/vy_agent/`, `tests/`, `scripts/`, `teams/
 - [ ] T073 [P] [US4] Write the tests of the host in `tests/delivery/socket/test_host.py`: an envelope becomes an `Inbound`, the reply frame for a message, an invoke, a refusal and a failure, the deadline's margin, no messaging endpoint in socket mode, and the same replies, lines and records as the HTTPS path for the activities of US1 (FR-002, FR-013, FR-040, FR-041, FR-043; US1 scenario 8)
 - [ ] T074 [P] [US4] Write the tests of the socket wrapper in `tests/delivery/socket/test_frames.py`: `admit` on each activity frame as it arrives, a frame over the size limit, frames and the longest silence for each region, the line for a connection lost, and what was admitted and never handed on counted at a close (FR-057, FR-065, FR-066, FR-068, R13)
 - [ ] T075 [P] [US4] Write the tests of the hold in `tests/delivery/socket/test_hold.py`: released in order at the ready frame, over the limit, past the deadline, and lost with its ID when the connection closes first (FR-053, R14)
-- [ ] T076 [P] [US4] Write the tests of the handover in `tests/delivery/socket/test_handover.py`, with two or three hosts, the stand-in and one store: scenarios 3, 4, 10, 11 and 12 of the story, a taker that stalls, two pods stopping with one standing by, the store unavailable for a starting, a standing and a stopping pod, a renewal under way when the IDs are read, no renewal while giving, an untaken stop claimed only after its wait, a stop that fits its budget, and a grace period too short for the waits refused at start (FR-046 to FR-052, FR-058, FR-059, FR-069, R15)
+- [ ] T076 [P] [US4] Write the tests of the handover in `tests/delivery/socket/test_handover.py`, with two or three hosts, the stand-in and one store: scenarios 3, 4, 10, 11 and 12 of the story, a taker that stalls, two pods stopping with one standing by, the store unavailable for a starting, a standing and a stopping pod, a renewal under way when the IDs are read, no renewal while giving, an untaken stop claimed only after its wait, a stop that fits its budget, and a grace period too short for the waits refused at start. The scenario of a rollout prints both pods' lines when run with `-s`, for `specs/002-bot-foundation/quickstart.md` part 4 (FR-046 to FR-052, FR-058, FR-059, FR-069, R15)
 - [ ] T077 [P] [US4] Write the tests of readiness in `tests/delivery/socket/test_readiness.py`: never ready while neither connected in every required region nor standing by, not ready and handed nothing while the switch is unread, a region that is not required, a connection refused over the limit with growing pauses, and a refused renewal that keeps the connection it has (FR-045, FR-056, SC-014, R16)
 
 ### Implementation for User Story 4
 
-- [ ] T078 [US4] Implement the update rule in `src/vy_agent/core/updates.py`, wired at step 5 of `src/vy_agent/core/handling.py`, and the two times of an update in `src/vy_agent/teams/inbound.py` (FR-054, FR-055, R12)
-- [ ] T079 [US4] Implement the socket operations and their scripts in `src/vy_agent/state/redis_store.py` and `src/vy_agent/state/local_store.py` (FR-052, FR-069, R15, contracts/shared-state.md)
+- [ ] T078 [US4] Implement the update rule in `src/vy_agent/core/updates.py`, wired at step 5 of `src/vy_agent/core/handling.py`, and the two times of an update in `src/vy_agent/teams/inbound.py`, as data-model.md `Inbound.created_at` and `Inbound.timestamp` give them (FR-054, FR-055, R12)
+- [ ] T079 [US4] Implement the socket operations and their scripts in `src/vy_agent/state/redis_store.py` and `src/vy_agent/state/local_store.py`, with the states of data-model.md `Offer.state` (FR-052, FR-069, R15, contracts/shared-state.md)
 - [ ] T080 [US4] Implement the negotiate client and the socket factory in `src/vy_agent/outbound/socket.py`: the TLS context, the two sets of hosts and their tokens, the header that names a replaced connection, and the refusal of a renewal while the pod gives its connections away (FR-019, FR-020, FR-050, R6, R13)
 - [ ] T081 [US4] Implement the socket wrapper in `src/vy_agent/delivery/socket/frames.py` (FR-057, FR-065, FR-068, R13)
 - [ ] T082 [US4] Implement the hold in `src/vy_agent/delivery/socket/hold.py` (FR-053, R14)
 - [ ] T083 [US4] Implement the host in `src/vy_agent/delivery/socket/host.py`: the transport's seams of R13, an envelope into an activity with its claims identity, the reply frame inside the deadline, and the `Delivery` interface (FR-041, FR-043, R13)
 - [ ] T084 [US4] Implement the handover in `src/vy_agent/delivery/socket/handover.py`: the heartbeat, standing by, taking over, giving away, the wait for quiet, and the counts of FR-058 (FR-046 to FR-052, FR-058, FR-059, R15; data-model.md "A pod's states on the socket path")
-- [ ] T085 [US4] Wire the socket path into `src/vy_agent/app.py`, its roles and regions into `src/vy_agent/health.py`, and the check of the grace period against the waits into `src/vy_agent/settings.py` (FR-001, FR-045, FR-051, R16)
+- [ ] T085 [US4] Wire the socket path into `src/vy_agent/app.py`, with the first token fetched before the pod connects or stands by, its roles and regions into `src/vy_agent/health.py`, and the check of the grace period against the waits into `src/vy_agent/settings.py` (FR-001, FR-044, FR-045, FR-051, R16)
 - [ ] T086 [US4] Write the trials in `tests/trials/test_socket_trials.py`: 100 activities sent before a ready frame and 100 updates sent in place of a message, each handled once, and readiness asked at every start (SC-012, SC-014)
 - [ ] T087 [US4] Add to `tests/test_canary.py` the cases of the socket path: an activity held for a ready frame and lost, a `messageUpdate`, and the socket's access token in a socket that fails to open (FR-022, FR-029)
 - [ ] T088 [P] [US4] Write `docs/socket-mode.md`: the regions and what was never tested about them, the grace period for the default waits, the limit of four connections and the three pods, a scale-down, and a rollout soon after one (FR-045, FR-051, FR-056, FR-059, R15)
@@ -239,14 +239,14 @@ Single project in the src layout: `src/vy_agent/`, `tests/`, `scripts/`, `teams/
 ### Implementation for User Story 6
 
 - [ ] T099 [US6] Implement the Graph client in `src/vy_agent/outbound/graph.py` and `read` in `src/vy_agent/commands/read.py`, registered only outside production (FR-060, FR-064, R20)
-- [ ] T100 [US6] Record, outside production, the `update_seen` line and the names of the fields an activity from a meeting chat carries, in `src/vy_agent/teams/inbound.py` and `src/vy_agent/observability/logging.py` (FR-034, FR-062)
+- [ ] T100 [US6] Record, outside production, the `update_seen` line and the names of the fields an activity from a meeting chat carries, in `src/vy_agent/teams/inbound.py` and `src/vy_agent/observability/logging.py`, with their tests written first in `tests/teams/test_update_seen.py`: the line's fields, no text in it, and no line as production (FR-034, FR-062)
 - [ ] T101 [P] [US6] Implement `scripts/skeleton/delivery_record.py` (FR-062, R24)
 - [ ] T102 [P] [US6] Implement `scripts/skeleton/loss_run.py` (FR-070, R24)
 
 ### The run in staging (done by a person, with the deployment's own bot and record)
 
-- [ ] T103 [US6] Deploy the image CI built to staging as `specs/002-bot-foundation/quickstart.md` part 6 says, then run its steps 1 to 3: `echo` and `read` in the test group chat, `echo` in a pre-installed one-on-one chat, no reply in a second chat that is not listed, at least 100 `echo` requests timed, and the decline switch timed on every pod; confirm fact 9 (FR-061, SC-001, SC-003, SC-005, SC-011)
-- [ ] T104 [US6] Do the written list of actions once, run `scripts/skeleton/delivery_record.py`, and from its record confirm or change the default of `VY_UPDATE_WINDOW_SECONDS`, fix the rule for a meeting chat, and say whether anything arrives for the app's removal; confirm facts 10, 11 and 12, and change `specs/002-bot-foundation/spec.md` and `research.md` where the record requires it (FR-034, FR-054, FR-062)
+- [ ] T103 [US6] Deploy the image CI built to staging as `specs/002-bot-foundation/quickstart.md` part 6 says, then run its steps 1 to 3: `echo` and `read` in the test group chat, `echo` in a pre-installed one-on-one chat, no reply in a second chat that is not listed, at least 100 `echo` requests timed, the decline switch timed on every pod, and readiness asked at every start the pods make; confirm fact 9 (FR-061, SC-001, SC-003, SC-005, SC-011, SC-014)
+- [ ] T104 [US6] Do the written list of actions once, run `scripts/skeleton/delivery_record.py`, and from its record confirm or change the default of `VY_UPDATE_WINDOW_SECONDS`, fix the rule for a meeting chat, and say whether anything arrives for the app's removal; confirm facts 10, 11 and 12, and change `specs/002-bot-foundation/spec.md` and `research.md` where the record requires it. The record also compares the messages dropped as unaddressed with Graph's list (FR-034, FR-054, FR-062, SC-002)
 - [ ] T105 [US6] Make at least 10 rollouts between two builds that both hand over, under test traffic, and record each stop's outcome and every message missing against Graph's list, for `docs/walking-skeleton.md` (SC-013)
 - [ ] T106 [US6] Run the measurement of FR-070 with the line as the spec states it, read the logs and Graph's list at least a minute after the last request, and run `scripts/skeleton/loss_run.py`; if the run fails, follow FR-070: fix a fault of Vy's and run again, or have socket mode's support in production decided again (FR-070, SC-001, SC-015)
 - [ ] T107 [US6] Search the staging pods' logs for the marker string of FR-029, and state the result in `docs/walking-skeleton.md` (SC-011)
@@ -260,7 +260,7 @@ Single project in the src layout: `src/vy_agent/`, `tests/`, `scripts/`, `teams/
 
 **Purpose**: what touches several stories, and what the spec leaves to a change of its own
 
-- [ ] T109 [P] Remove the prototype from `dev` in a pull request of its own: the folder `spikes/`, and its lines in `.env.example` and `README.md` (R25, PLAN.md §6). It can be done at any time after this design is merged
+- [ ] T109 [P] Remove the prototype from `dev` in a pull request of its own: the folder `spikes/`, and its lines in `.env.example` and `README.md`, and write the last commit that holds the folder into R25 of `specs/002-bot-foundation/research.md` (R25, PLAN.md §6). It can be done at any time after this design is merged
 - [ ] T110 [P] Change the wording of `PLAN.md` §1 and §10 on the arrival log, in a change of its own, as the spec's assumptions say
 - [ ] T111 [P] Say in `docs/bot-registration.md` that the HTTPS path has not run against Teams, and what its first deployment checks before it serves people: fact 1, by the counts of requests rejected for a wrong issuer and for no reply address (FR-061, R8)
 - [ ] T112 Raise the coverage floor in `pyproject.toml` if the suite's figure is above it, and check that no first-party path is left out of a gate (constitution principle V)

@@ -152,7 +152,7 @@ The records and their atomic operations are in [contracts/shared-state.md](contr
 - **Decision**: readiness is computed from state when asked, never from a clock (FR-027).
   - Both paths: settings valid, the check of R7 passed, the first token fetched, and the switch's state read at least once.
   - HTTPS: the messaging application is accepting. A stopping pod is not ready at once and goes on answering for `VY_HTTP_DRAIN_SECONDS` (FR-039).
-  - Socket: the pod is connected in every region of `VY_SOCKET_REGIONS_REQUIRED`, or it holds no connection and is standing by. In every other state it is not ready (FR-045, SC-014).
+  - Socket: the pod is connected in every region of `VY_SOCKET_REGIONS_REQUIRED`, or it holds no connection and is standing by. In every other state it is not ready (FR-045, SC-014). A connection that is refused is tried again on the copied transport's own schedule, which starts at 1 s and doubles up to 15 s, with some randomness; Vy adds no schedule of its own (FR-056).
 - The store and Graph are reported and never fail readiness. `/readyz` answers 200 or 503 with a small JSON body of states, which holds no content, no ID of a person or a chat, and no secret.
 
 ## R17. Starting and stopping
@@ -225,7 +225,7 @@ The prototype is a reference and not a base (the spec's assumptions). What this 
 
 It does not take the pod-to-pod endpoint (R15), the hooks on private names (R13), the global socket options (R5), or the experiment's switches.
 
-With this design merged, nothing more is needed from `spikes/` on `dev`, and its removal is a pull request of its own: the folder, the prototype's lines in `.env.example` and the README, and in each deployment's own manifests the prototype's Service, port and policy rule. The files stay in the history at the commit this design names in its pull request.
+With this design merged, nothing more is needed from `spikes/` on `dev`, and its removal is a pull request of its own: the folder, the prototype's lines in `.env.example` and the README, and in each deployment's own manifests the prototype's Service, port and policy rule. The files stay in the history, and the pull request that removes them writes the last commit of `dev` that holds them into this decision.
 
 ## R26. New dependencies
 

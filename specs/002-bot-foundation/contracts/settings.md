@@ -26,7 +26,7 @@ A list is comma separated. A duration is in seconds.
 | `VY_HEALTH_HOST` | `127.0.0.1` | the health listener's address, in both modes |
 | `VY_HEALTH_PORT` | `8080` | must differ from `VY_HTTP_PORT` |
 | `VY_HTTP_DRAIN_SECONDS` | `10` | how long a stopping pod on the HTTPS path goes on answering (FR-039) |
-| `VY_STOP_GRACE_SECONDS` | `30` | the pod's termination grace period, as the deployment set it (FR-051). In socket mode it must cover the waits below plus 5 s |
+| `VY_STOP_GRACE_SECONDS` | `30`, or `65` when `VY_DELIVERY` is `socket` | the pod's termination grace period, as the deployment set it (FR-051). In socket mode it must cover the waits below plus 5 s, which its default there does |
 
 ## Guards and limits
 
@@ -69,7 +69,7 @@ Read only when `VY_DELIVERY` is `socket`.
 | `VY_SOCKET_UNTAKEN_WAIT_SECONDS` | `20` | how long a pod stands by with no offer before it claims such a record (R15) |
 | `VY_SOCKET_FRAMES_SECONDS` | `600` | how often each region's frames and longest silence are recorded (FR-057) |
 
-With the defaults a stop needs up to 15 s for a taker, 5 s for a renewal under way, 15 s for the taker to connect, 20 s for quiet and a margin of 5 s: 60 s. So a deployment in socket mode sets a termination grace period of 65 s and `VY_STOP_GRACE_SECONDS=65`.
+With the defaults a stop needs up to 15 s for a taker, 5 s for a renewal under way, 15 s for the taker to connect, 20 s for quiet and a margin of 5 s: 60 s. So a deployment in socket mode sets a termination grace period of 65 s and `VY_STOP_GRACE_SECONDS=65`. The setting's default in socket mode is that figure, so a developer who sets only `VY_DELIVERY=socket` starts.
 
 ## Observing
 
