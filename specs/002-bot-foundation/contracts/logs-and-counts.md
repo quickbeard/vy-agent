@@ -1,0 +1,76 @@
+# Contract: logs and counts
+
+Vy writes one JSON line for each event to standard output, and keeps counts in the process (R18). Neither holds message text, a name, an email address, a token or a secret (FR-028, constitution principle VI). People and conversations appear as opaque IDs only. Export, retention and alerts are spec 006's.
+
+## Fields
+
+A line may carry only these fields. A field outside the list fails the tests and is dropped at run time.
+
+| Field | Meaning |
+|---|---|
+| `at`, `level`, `event` | when, how serious, and which event |
+| `pod` | the pod's ID |
+| `activity`, `conversation`, `requester` | opaque IDs |
+| `type` | an activity's type, as Teams names it |
+| `outcome` | an outcome of [data-model.md](../data-model.md) |
+| `command` | a registered command's name; never a word that matched none |
+| `ack_ms`, `reply_ms`, `delay_ms` | from arrival to acknowledgement; from arrival to the reply's send returning; from Teams' timestamp to arrival |
+| `envelope`, `connection`, `region` | socket path: the envelope's ID, a short digest of the connection's ID, the region |
+| `cause`, `error`, `code`, `silent_s` | how a connection or a call ended: a cause from a fixed list, an exception's type, a close or status code, the silence before it. Never an error's text |
+| `role`, `stop`, `waited_s`, `forced`, `taker` | the socket path's states and stops |
+| `setting`, `host` | a setting's name, or one of the Microsoft hosts Vy calls, in a line about starting |
+| `state` | the switch's, the store's or the sign-in's state |
+| `count`, `frames`, `longest_s`, `seconds` | numbers |
+| `fields`, `has_mentions` | for a `messageUpdate` outside production: the names of the fields it carries, and whether it has mention entities (FR-062) |
+
+## Events
+
+| Event | When | Environment |
+|---|---|---|
+| `starting`, `started`, `refused_to_start` | the process's start; the last names the setting or the host | all |
+| `stopping`, `stopped` | SIGTERM, and the exit; `stopped` says whether the pod was still starting (FR-025) | all |
+| `unfinished` | a request a stopping pod could not finish, by ID (FR-026) | all |
+| `request` | one line for each activity that reached step 7: its IDs, outcome and times (FR-028) | all |
+| `arrived` | each activity from a listed conversation as it arrives: IDs and type (FR-065) | never in `production` |
+| `update_seen` | each `messageUpdate` from a listed conversation: event type, field names, times (FR-062) | never in `production` |
+| `unlisted` | an addressed message from an unlisted conversation: the conversation's ID and nothing else (FR-016) | never in `production` |
+| `switch`, `store`, `sign_in` | a change of state | all |
+| `token` | a token fetched from the sign-in service, with its duration; never the token | all |
+| `refused_call` | an outbound call to a host outside the list (FR-019) | all |
+| `host_unreachable`, `certificate_failed` | a Microsoft host that can't be reached, or whose certificate did not verify, by its name (FR-020) | all |
+| `connecting`, `socket_ready`, `socket_lost` | socket path: a connection's life (FR-057) | all |
+| `frames` | socket path: each region's frames and longest silence, at an interval (FR-057) | all |
+| `held`, `released`, `held_lost` | socket path: an activity held for a ready frame, by ID (FR-053) | all |
+| `standby`, `handover`, `stop_ended` | socket path: standing by, each step of a handover, and how a stop ended (FR-058) | all |
+| `counts` | the counts below, at an interval and at stop | all |
+
+A message that is not addressed to Vy has no line in `production`, and outside it only its `arrived` line (FR-005).
+
+## Counts
+
+Each is a number since the pod started, by the labels shown. No label is an ID.
+
+| Count | Labels | Requirement |
+|---|---|---|
+| `activities` | type, admission | FR-011, FR-014 |
+| `dropped` | reason (`unaddressed`, `unlisted`, `other_tenant`, `no_id`, `not_a_message`, `edit`), type | FR-005 |
+| `requests` | outcome, command | FR-028 |
+| `duplicates` | | FR-009, FR-058 |
+| `rejected` | reason (`no_token`, `bad_token`, `too_large`, `not_an_activity`) | FR-013, FR-068 |
+| `refused_calls` | | FR-019 |
+| `store_fallbacks` | operation | FR-010 |
+| `updates` | `as_message`, `edit`, `would_qualify_store_down` | FR-054, FR-058 |
+| `held` | `released`, `over_limit`, `past_deadline`, `lost` | FR-053, FR-058 |
+| `discarded_at_close` | | R13 |
+| `connections_lost` | cause, region, in a stop or not | FR-057, FR-058 |
+| `connections_refused` | region, kind (`first`, `renewal`, `takeover`) | FR-056 |
+| `renewals_refused_while_giving` | | FR-050 |
+| `renewal_waits_expired` | | R15 |
+| `stops` | `taken_over`, `no_taker`, `failed`, `forced` | FR-058 |
+| `one_pod_short_seconds` | | FR-058 |
+| `standby_connected_alone` | reason (`lost_pod`, `untaken_stop`, `failed_takeover`, `wait_ended`, `store_unavailable`) | FR-058 |
+| `handler_failures` | error type | FR-012 |
+
+## The canary
+
+One test pushes a marker string through Vy as the text of a message that is answered, one whose handler fails, one that is not addressed to Vy, one from an unlisted conversation and a `messageUpdate`, with the arrival log on, and asserts that the marker is in no captured line, count or error report (FR-029). The walking skeleton repeats it against the staging pods' logs (SC-011).

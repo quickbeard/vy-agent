@@ -1,0 +1,84 @@
+# Contract: settings
+
+Every setting is a `VY_*` environment variable, read once at start by one `Settings` class and validated there (FR-023). A missing or invalid one stops Vy with a line that names the setting and the rule, and never a value. Each is in `.env.example` with the default below. No setting switches off authentication, the tenant check, the host list, certificate verification or the allowed-conversations guard (FR-024).
+
+A list is comma separated. A duration is in seconds.
+
+## Identity and environment
+
+| Setting | Default | Rule |
+|---|---|---|
+| `VY_ENVIRONMENT` | `development` | `development`, `staging` or `production`; anything else stops Vy (FR-015) |
+| `VY_DELIVERY` | `http` | `http` or `socket`; anything else stops Vy (FR-001) |
+| `VY_CLIENT_ID` | empty | the bot's application ID. All three credentials, or none |
+| `VY_TENANT_ID` | empty | Vy's own tenant |
+| `VY_CLIENT_SECRET` | empty | secret; never shown |
+| `VY_ALLOWED_CONVERSATIONS` | empty | conversation IDs. Unless the environment is `production`, an empty list stops Vy (FR-016). Ignored in the local mode |
+
+**The local mode** (FR-018) is having none of the three credentials. Vy then accepts unauthenticated activities and skips the tenant check and the allowed-conversations guard. It refuses to start in that mode when `VY_DELIVERY` is `socket`, when a listening address is not loopback, or when it finds itself in a cluster.
+
+## Listening
+
+| Setting | Default | Rule |
+|---|---|---|
+| `VY_HTTP_HOST` | `127.0.0.1` | the messaging endpoint's address; unused in socket mode |
+| `VY_HTTP_PORT` | `3978` | |
+| `VY_HEALTH_HOST` | `127.0.0.1` | the health listener's address, in both modes |
+| `VY_HEALTH_PORT` | `8080` | must differ from `VY_HTTP_PORT` |
+| `VY_HTTP_DRAIN_SECONDS` | `10` | how long a stopping pod on the HTTPS path goes on answering (FR-039) |
+| `VY_STOP_GRACE_SECONDS` | `30` | the pod's termination grace period, as the deployment set it (FR-051). In socket mode it must cover the waits below plus 5 s |
+
+## Guards and limits
+
+| Setting | Default | Rule |
+|---|---|---|
+| `VY_REPLY_HOSTS` | `smba.trafficmanager.net` | exact host names Vy may reply to; no wildcard, not empty (FR-019) |
+| `VY_DECLINE_FILE` | empty | the file that holds `on` or `off`, read without regard to case or surrounding white space; any other content declines (R11). Required unless the environment is `development` |
+| `VY_DECLINE_POLL_SECONDS` | `15` | 1 to 60 |
+| `VY_MAX_ACTIVITY_BYTES` | `262144` | an inbound activity over it is refused (FR-068) |
+| `VY_MAX_TEXT_CHARS` | `4000` | an addressed message over it is not routed (FR-068) |
+| `VY_HANDLER_SECONDS` | `60` | the time limit of one handler's task (R3) |
+
+## Shared state
+
+| Setting | Default | Rule |
+|---|---|---|
+| `VY_STATE_URL` | empty | a Redis URL. `rediss://` with credentials, except to a loopback host. Empty is allowed in `development` only, and means a store inside the process |
+| `VY_STATE_PREFIX` | `vy` | the start of every key |
+| `VY_DEDUP_TTL_SECONDS` | `600` | at least 60, and at least ten times the next setting (FR-009) |
+| `VY_UPDATE_WINDOW_SECONDS` | `5` | the window of FR-054; provisional until the walking skeleton's record |
+
+## The socket path
+
+Read only when `VY_DELIVERY` is `socket`.
+
+| Setting | Default | Rule |
+|---|---|---|
+| `VY_SOCKET_REGIONS_REQUIRED` | every region Teams offers | the regions a pod must be connected in to be ready (FR-045). A pod connects in every region whatever this says |
+| `VY_SOCKET_SILENCE_SECONDS` | `30` | the silence after which a connection is taken for lost (FR-057) |
+| `VY_SOCKET_HOLD_LIMIT` | `16` | activities held on one connection for its ready frame (FR-053) |
+| `VY_SOCKET_STANDBY_SECONDS` | `90` | how long a pod stands by before it connects by itself (FR-046) |
+| `VY_SOCKET_TAKER_WAIT_SECONDS` | `15` | how long a stopping pod waits for a pod to claim its offer (FR-049) |
+| `VY_SOCKET_TAKE_SECONDS` | `15` | how long the taking pod has to connect |
+| `VY_SOCKET_QUIET_SECONDS` | `5` | no message for this long, and nothing in flight, is quiet (FR-048) |
+| `VY_SOCKET_QUIET_LIMIT_SECONDS` | `20` | the wait for quiet ends here whatever arrives (FR-048) |
+| `VY_SOCKET_RECORD_SECONDS` | `20` | a holder's entry is lost this long after its last heartbeat (FR-052); at least four heartbeats |
+| `VY_SOCKET_UNTAKEN_SECONDS` | `120` | how long a stop that no pod took over stays on record (FR-046) |
+| `VY_SOCKET_UNTAKEN_WAIT_SECONDS` | `20` | how long a pod stands by with no offer before it claims such a record (R15) |
+| `VY_SOCKET_FRAMES_SECONDS` | `600` | how often each region's frames and longest silence are recorded (FR-057) |
+
+With the defaults a stop needs up to 15 s for a taker, 5 s for a renewal under way, 15 s for the taker to connect, 20 s for quiet and a margin of 5 s: 60 s. So a deployment in socket mode sets a termination grace period of 65 s and `VY_STOP_GRACE_SECONDS=65`.
+
+## Observing
+
+| Setting | Default | Rule |
+|---|---|---|
+| `VY_LOG_LEVEL` | `info` | `debug`, `info`, `warning` or `error`. No level logs content |
+| `VY_COUNTS_SECONDS` | `60` | how often the counts are written as a log line (R18) |
+
+## Not settings
+
+- The arrival log exists whenever the environment is not `production`, and never in `production` (FR-065).
+- The diagnostic commands exist whenever the environment is not `production` (FR-060).
+- The bundled certificate authorities and the Microsoft hosts they are checked for (FR-020).
+- The LLM settings already in `.env.example` are spec 003's and are not read by this feature.
