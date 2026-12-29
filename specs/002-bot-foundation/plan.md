@@ -194,7 +194,7 @@ For `/speckit-tasks`, which writes the phases. The order follows the spec's prio
 7. **US5**: the README's local path, the dev bot's documentation, the manifest template.
 8. **US6**: `read`, the two scripts, the documentation of socket mode, then the run in staging.
 
-The thirteen facts still to confirm (the end of [research.md](research.md)) are each the first task of the phase that depends on them.
+The twelve facts still to confirm (the end of [research.md](research.md)) are each the first task of the phase that depends on them.
 
 ## The prototype
 

@@ -18,7 +18,7 @@ A line may carry only these fields. A field outside the list fails the tests and
 | `envelope`, `connection`, `region` | socket path: the envelope's ID, a short digest of the connection's ID, the region |
 | `cause`, `error`, `code`, `silent_s` | how a connection or a call ended: a cause from a fixed list, an exception's type, a close or status code, the silence before it. Never an error's text |
 | `role`, `stop`, `waited_s`, `forced`, `taker` | the socket path's states and stops |
-| `setting`, `host` | a setting's name, or one of the Microsoft hosts Vy calls. A host that Vy refused to call is never named, since its name can come from a forged activity |
+| `setting`, `host` | a setting's name, or a host: one of the Microsoft hosts Vy calls, or one Vy refused to call. A host is its name alone, in lower case, of letters, digits, dots and hyphens and at most 253 characters |
 | `state` | the switch's, the store's or the sign-in's state |
 | `count`, `frames`, `longest_s`, `seconds` | numbers |
 | `fields`, `has_mentions` | for a `messageUpdate` outside production: the names of the fields it carries, and whether it has mention entities (FR-062) |
@@ -36,7 +36,7 @@ A line may carry only these fields. A field outside the list fails the tests and
 | `unlisted` | an addressed message from an unlisted conversation: the conversation's ID and nothing else, at most once an hour for a conversation (FR-016) | never in `production` |
 | `switch`, `store`, `sign_in` | a change of state | all |
 | `token` | a token fetched from the sign-in service, with its duration; never the token | all |
-| `refused_call` | an outbound call to a host outside the list, without the host's name (FR-019) | all |
+| `refused_call` | an outbound call to a host outside the list, with the host's name, at most once an hour for a host (FR-019) | all |
 | `host_unreachable`, `certificate_failed` | a Microsoft host that can't be reached, or whose certificate did not verify, by its name (FR-020) | all |
 | `connecting`, `socket_ready`, `socket_lost` | socket path: a connection's life (FR-057) | all |
 | `frames` | socket path: each region's frames and longest silence, at an interval (FR-057) | all |
@@ -55,8 +55,9 @@ Each is a number since the pod started, by the labels shown. No label is an ID.
 | `activities` | type, admission | FR-011, FR-014 |
 | `dropped` | reason (`unaddressed`, `unlisted`, `other_tenant`, `no_id`, `not_a_message`, `edit`), type | FR-005 |
 | `requests` | outcome, command | FR-028 |
+| `fixed_lines_not_sent` | bound (`at_one_time`, `for_a_conversation`), kind | FR-071 |
 | `duplicates` | | FR-009, FR-058 |
-| `rejected` | reason (`no_token`, `bad_token`, `too_large`, `not_an_activity`) | FR-013, FR-068 |
+| `rejected` | reason (`no_token`, `bad_token`, `wrong_issuer`, `no_reply_address`, `address_mismatch`, `too_large`, `not_an_activity`) | FR-013, FR-068 |
 | `refused_calls` | | FR-019 |
 | `store_fallbacks` | operation | FR-010 |
 | `updates` | `as_message`, `edit`, `would_qualify_store_down` | FR-054, FR-058 |
@@ -73,4 +74,4 @@ Each is a number since the pod started, by the labels shown. No label is an ID.
 
 ## The canary
 
-One test pushes a marker string through Vy as the text of a message that is answered, one whose handler fails, one that is not addressed to Vy, one from an unlisted conversation, a `messageUpdate`, one that gets the decline notice, one over the text limit, one held for a ready frame and lost, and one unfinished when the pod stops, with the arrival log on, and asserts that the marker is in no captured line, count or error report (FR-029). An error report is anything written for an exception, standard error included. A second marker stands in for the client secret and for a token, and is asserted to be in no captured line, reply, error report or health answer (FR-022). The walking skeleton repeats it against the staging pods' logs (SC-011).
+One test pushes a marker string through Vy as the text, the sender's name, the conversation's name, an attachment and an entity of a message that is answered, one whose handler fails, one that is not addressed to Vy, one from an unlisted conversation, a `messageUpdate`, one that gets the decline notice, one over the text limit, one held for a ready frame and lost, and one unfinished when the pod stops, and as the value of an invoke, with the arrival log on, and asserts that the marker is in no captured line, count or error report (FR-029). An error report is anything written for an exception, standard error included. A second marker stands in for each secret of FR-022, including the store's password in an address that fails validation, a store that refuses the connection, and the socket's access token in a socket that fails to open, and is asserted to be in no captured line, reply, error report or health answer. The walking skeleton repeats it against the staging pods' logs (SC-011).

@@ -10,14 +10,14 @@ Only when `VY_DELIVERY` is `http` (FR-040). Address: `VY_HTTP_HOST`, `VY_HTTP_PO
 |---|---|
 | Route | `POST /api/messages`, and no other route or method |
 | Caller | Azure Bot Service; in the local mode, the Microsoft 365 Agents Playground on the same machine |
-| Authentication | the Bot Service token in `Authorization`, validated for signature, issuer, audience and expiry before the body is read as an activity (FR-037). Skipped in the local mode only (FR-018) |
+| Authentication | the Bot Service token in `Authorization`, checked by Vy itself before the body is read as an activity: signed by a key Bot Service publishes, with Bot Service's issuer and no other, for Vy's client ID, inside its validity period (FR-013, FR-037). The reply address the token names is compared with the activity's once the body is read. Skipped in the local mode only (FR-018) |
 | Body | one activity, as JSON, at most `VY_MAX_ACTIVITY_BYTES` |
 
 | Answer | When |
 |---|---|
 | `202` | the activity was acknowledged; what Vy does with it comes after (FR-003) |
-| `401` | no token, or one that does not validate. Nothing is logged but a count |
-| `403` | an authentic activity from another tenant (FR-014), or one whose reply address is not an allowed host (FR-019) |
+| `401` | no token, or one that does not validate: a token from any issuer but Bot Service's, the tenant's own sign-in service included, or one that names no reply address. Nothing is logged but a count by reason |
+| `403` | an authentic activity from another tenant or that names no tenant (FR-014), one whose reply address is not the host its token names (FR-013), or one whose reply address is not an allowed host (FR-019) |
 | `400` | the body is not an activity, or has no type or conversation |
 | `413` | the body is over the limit; refused before it is read in full (FR-068) |
 | `501` | an invoke, which this feature does not handle |

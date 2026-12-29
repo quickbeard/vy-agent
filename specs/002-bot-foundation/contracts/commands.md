@@ -81,7 +81,7 @@ In English (the spec's assumptions). None carries content from a message.
 | The text is over the limit | "That message is too long for me to handle." |
 | The pod is at its bound of requests | "I'm busy right now. Please try again in a moment." |
 
-The wording may change in implementation; that each is fixed, short and free of content may not.
+The wording may change in implementation; that each is fixed, short and free of content may not. Each is bounded: at most 8 fixed lines are being sent at one time, and a conversation gets one of each kind in 30 s (FR-071).
 
 ## The two diagnostic commands
 
