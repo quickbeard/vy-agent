@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-26
 
-**Status**: Draft
+**Status**: Approved, with its design and tasks written
 
 **Input**: User description: "Bot foundation (PLAN.md §7, spec 002): the base every later Teams feature is built on. Vy as one service on the Microsoft 365 Agents SDK that receives Teams activities by either delivery path, chosen per deployment (`VY_DELIVERY=http|socket`), and hands them to the same handlers. Its first step drops every message not addressed to Vy, by its mention entity and never by its text, before anything is parsed, deduplicated or logged; in the one-on-one chat every message is addressed to it. Command routing that later features plug into; deduplication on activity ID shared between pods; a tenant check; a guard that keeps non-production bots in listed test conversations; the decline-everything switch; unauthenticated local testing on loopback only; settings in one place with `.env.example`; health and readiness; a stop on SIGTERM that works from the process's first line; TLS to Microsoft's hosts verified against a bundled public CA list; keep-alive and a time limit on every outbound call; the Teams app manifest and the dev bot registration; Vy's own image with the CI job that builds, runs and scans it; an automated check of the core's import boundary. The socket path carries the findings of spec 001's research note as requirements. It ends with a walking skeleton in staging: an echo bot through the real delivery path that also reads the test chat's messages and members through Graph, logs counts only, and records which messages Teams really delivers."
 

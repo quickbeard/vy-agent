@@ -103,7 +103,8 @@ src/vy_agent/
 │   └── manifest.py          # filling the manifest template (R22)
 ├── delivery/
 │   ├── http/
-│   │   ├── messaging.py     # POST /api/messages and its token check (R8)
+│   │   ├── messaging.py     # POST /api/messages, its limits and its answers (R8)
+│   │   ├── token.py         # Vy's own check of Bot Service's token (R8)
 │   │   └── server.py        # uvicorn embedded, without its own signal handlers
 │   └── socket/
 │       ├── host.py          # envelopes in, reply frames out; the transport's seams (R13)
@@ -116,6 +117,7 @@ src/vy_agent/
 │   ├── hosts.py             # the allowed hosts, and which token goes to which
 │   ├── sign_in.py           # the MSAL client and the SDK's token-provider protocols (R5)
 │   ├── reply.py             # the client factory given to the SDK's adapter
+│   ├── socket.py            # the negotiate client and the socket factory of the socket path
 │   └── graph.py             # the Graph client and the two reads of `read`
 ├── state/
 │   ├── redis_store.py       # StateStore on Redis, with its Lua scripts (R9)
@@ -140,10 +142,16 @@ tests/
 ├── outbound/
 ├── state/                   # one contract suite, run against both stores
 ├── guards/
-├── standins/                # Teams' socket service, the reply service, signing keys, the silent proxy
+├── standins/                # Teams' socket service, the reply service, signing keys, a TLS host, the silent proxy
+├── test_settings.py         # FR-023 and every rule of the settings contract
+├── test_startup.py          # the refusals to start
+├── test_health.py           # FR-027, FR-038
+├── test_stop.py             # FR-026, FR-039
+├── test_registration.py     # FR-008
 ├── test_canary.py           # FR-029
 ├── test_import_boundary.py  # FR-032, SC-010
 ├── test_manifest.py         # FR-033, FR-034
+├── scripts/                 # the walking skeleton's two scripts, on made-up logs
 └── trials/                  # the trials of the success criteria, marked `trials`
 
 teams/
@@ -154,6 +162,7 @@ scripts/
 ├── ci/
 │   ├── image.sh             # build, run, probe, stop, scan (R21)
 │   ├── imports.sh           # the boundary check, as CI's lint job runs it
+│   ├── platforms.sh         # the dead-connection test, on each developer platform
 │   └── transport_drift.sh   # the copied transport against Microsoft's latest release, on a schedule (R13)
 └── skeleton/
     ├── delivery_record.py   # FR-062
@@ -162,7 +171,8 @@ scripts/
 Dockerfile                   # Vy's own image (R21)
 docs/
 ├── bot-registration.md      # FR-035, FR-036: registrations, pre-installing, socket mode's needs
-└── socket-mode.md           # FR-045, FR-051, FR-056, FR-059: regions, grace period, the limit, scaling down
+├── socket-mode.md           # FR-045, FR-051, FR-056, FR-059: regions, grace period, the limit, scaling down
+└── walking-skeleton.md      # FR-063: what the staging run showed for any tenant
 ```
 
 **Structure Decision**: a single project in the existing src layout. The core is one package whose path this feature fixes, `vy_agent.core`, and each adapter is a sibling package, so the boundary of constitution principle III is a rule about one directory. The delivery paths sit under `delivery/` behind one interface, and the copied transport has a folder of its own under the socket path, with its licence, so that a later copy replaces that folder and nothing else. Kubernetes manifests are not in this repository in this feature (the spec's assumptions): the walking skeleton is deployed with the staging deployment's own.
@@ -194,7 +204,7 @@ For `/speckit-tasks`, which writes the phases. The order follows the spec's prio
 7. **US5**: the README's local path, the dev bot's documentation, the manifest template.
 8. **US6**: `read`, the two scripts, the documentation of socket mode, then the run in staging.
 
-The twelve facts still to confirm (the end of [research.md](research.md)) are each the first task of the phase that depends on them.
+Of the fourteen facts still to confirm (the end of [research.md](research.md)), a fact about a library is confirmed by the first task that relies on it. A fact about Teams can be confirmed only against Teams: by a developer's own dev bot once the socket path exists, by the run in staging, or by the first deployment on the HTTPS path.
 
 ## The prototype
 

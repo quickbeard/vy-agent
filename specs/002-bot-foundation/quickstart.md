@@ -68,18 +68,15 @@ Expected, as the script checks them:
 
 A broken setting, for example `VY_ENVIRONMENT=prod`, stops the container at once with a line that names the setting (US2, scenario 5).
 
-## 4. Two pods on loopback, with a local Redis (US4)
+## 4. Two pods on loopback (US4)
 
-The socket path against the stand-in for Teams' socket service is covered by the suite. To watch a handover by hand:
+No setting points Vy's transport at another host, by design (R13): its hosts are Microsoft's. So the socket path is shown on loopback by its tests, where Vy's own client factories are given the stand-in for Teams' socket service and the store is Redis's stand-in. To watch a handover:
 
 ```bash
-docker run --rm -p 127.0.0.1:6379:6379 redis:8
-uv run python -m tests.standins.socket_service      # the stand-in, on loopback
-# two terminals, each a pod, pointed at the stand-in by the test settings the stand-in prints:
-uv run vy-agent
+uv run pytest tests/delivery/socket/test_handover.py -k rollout -s    # prints both pods' log lines
 ```
 
-Expected: the first pod connects and is ready; the second stands by and is ready; on Ctrl+C in the first, the second takes its connections by name, the first waits for quiet and exits, and the log of each shows the steps of [contracts/shared-state.md](contracts/shared-state.md).
+Expected, in the lines printed: the first pod connects and is ready; the second stands by and is ready; when the first is told to stop, the second takes its connections by name, the first waits for quiet and closes, and each pod's lines show the steps of [contracts/shared-state.md](contracts/shared-state.md).
 
 ## 5. Against Teams, from a developer's machine (US5, scenario 2)
 
