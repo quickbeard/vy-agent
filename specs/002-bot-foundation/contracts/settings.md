@@ -15,7 +15,7 @@ A list is comma separated. A duration is in seconds.
 | `VY_CLIENT_SECRET` | empty | secret; never shown. Read at start only: a new one takes a restart |
 | `VY_ALLOWED_CONVERSATIONS` | empty | whole conversation IDs, matched exactly; no wildcard. Unless the environment is `production`, an empty list stops Vy. In `production` a list that is not empty stops Vy (FR-016). Ignored in the local mode |
 
-**The local mode** (FR-018) is having none of the three credentials. Vy then accepts unauthenticated activities and skips the tenant check and the allowed-conversations guard. It refuses to start in that mode when `VY_DELIVERY` is `socket`, when a listening address is not loopback, or when it finds itself in a cluster.
+**The local mode** (FR-018) is having none of the three credentials. Vy then accepts unauthenticated activities and skips the tenant check and the allowed-conversations guard. It refuses to start in that mode when `VY_DELIVERY` is `socket`, when a listening address is not loopback, or when it finds itself in a cluster. `production` is never the local mode: with no credentials it stops Vy, so the rule about the list in `production` and the local mode's ignoring of the list never meet.
 
 ## Listening
 
@@ -44,9 +44,9 @@ A list is comma separated. A duration is in seconds.
 
 | Setting | Default | Rule |
 |---|---|---|
-| `VY_STATE_URL` | empty | a Redis URL. `rediss://` with credentials, except to a loopback host. Empty is allowed in `development` only, and means a store inside the process |
-| `VY_STATE_CA_FILE` | empty | the authority the store's certificate is verified against; empty means the bundled list. Verification is never off outside loopback |
-| `VY_STATE_PREFIX` | `vy` | the start of every key, before a digest of the bot's client ID |
+| `VY_STATE_URL` | empty | a Redis URL. `rediss://` with credentials, except to a loopback host, and with no query string, which could carry options that override Vy's (FR-024). Empty is allowed in `development` only, and means a store inside the process |
+| `VY_STATE_CA_FILE` | empty | the authority the store's certificate and host name are verified against; empty means the bundled list. Verification is never off outside loopback |
+| `VY_STATE_PREFIX` | `vy` | the start of every key, before a digest of the bot's client ID written as a hash tag |
 | `VY_DEDUP_TTL_SECONDS` | `600` | at least 60, and at least ten times the next setting (FR-009) |
 | `VY_UPDATE_WINDOW_SECONDS` | `5` | the window of FR-054; provisional until the walking skeleton's record |
 

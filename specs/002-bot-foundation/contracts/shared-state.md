@@ -1,6 +1,6 @@
 # Contract: shared state
 
-What Vy keeps in Redis (R9, R10, R15). Every key starts with `VY_STATE_PREFIX` (shown here as `vy`) and a short digest of the bot's client ID (left out of the keys below), holds IDs and states only, and expires. Nothing here is content, and no record names a person or a conversation.
+What Vy keeps in Redis (R9, R10, R15). Every key starts with `VY_STATE_PREFIX` (shown here as `vy`) and a digest of the bot's client ID as a hash tag, `vy:{<digest>}:…` (left out of the keys below), holds IDs and states only, and expires. The digest is the first 16 hexadecimal characters of the client ID's SHA-256, or `local` in the local mode. The hash tag keeps one bot's keys in one slot, so every script runs on a clustered Redis as on a single one. Nothing here is content, and no record names a person or a conversation.
 
 Every operation that must be atomic is one Lua script, and scripts take the time from Redis. A call has a time limit of 0.5 s. A call that fails or runs out means "the store is unavailable" to its caller, which then does what its requirement says.
 
@@ -77,4 +77,4 @@ stopping pod                         store                          pod standing
 
 A record read back from the store decides only whether a pod connects, and which connection ID it names to Teams' own service. It never decides where a token is sent: a connection is opened to the allowed socket hosts only, whatever a record says (FR-019). A connection ID is used only when it is printable ASCII with no white space and at most 256 characters, since it goes into a header.
 
-Every pod that can reach the store is trusted alike: any of them can claim an offer or a lost pod. A party that could write to the store could make Vy drop requests, by claiming them first, and could make pods connect or stand by at the wrong time, up to Teams' limit of connections. It could read no content, since none is there, and could send no token anywhere. That is accepted: the store requires authentication and TLS, and holds nothing that the pods themselves can't already do.
+Every pod that can reach the store with one bot's credentials is trusted alike: any of them can claim an offer or a lost pod. That trust is meant for one bot's pods. A staging and a production bot do not share a store, or each has its own Redis user limited to the keys under its own digest. A party that could write to the store could make Vy drop requests, by claiming them first, and could make pods connect or stand by at the wrong time, up to Teams' limit of connections. It could read no content, since none is there, and could send no token anywhere. That is accepted: the store requires authentication and TLS, and holds nothing that the pods themselves can't already do.

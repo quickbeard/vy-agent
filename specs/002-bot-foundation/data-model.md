@@ -33,7 +33,7 @@ Validation, in the Teams adapter: an activity with no type or no conversation is
 
 ### Admission
 
-The result of `admit` (steps 2 to 4): `admitted`, `other_tenant` or `unlisted`. Anything but `admitted` ends the activity, with a count and, for an addressed message from an unlisted conversation, the one line FR-016 allows.
+The result of `admit` (steps 2 to 4): `admitted`, `other_tenant`, `no_tenant` or `unlisted`. An activity that names no tenant is refused as one from another tenant is, and counted by itself (FR-014). Anything but `admitted` ends the activity, with a count and, for an addressed message from an unlisted conversation, the one line FR-016 allows.
 
 ### Outcome
 
