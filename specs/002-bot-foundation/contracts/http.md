@@ -26,7 +26,7 @@ No answer carries content from the activity or a reason beyond its status.
 
 ## The health listener
 
-In both modes. Address: `VY_HEALTH_HOST`, `VY_HEALTH_PORT`. It accepts no activity (FR-038).
+In both modes. Address: `VY_HEALTH_HOST`, `VY_HEALTH_PORT`. It accepts no activity (FR-038). It has no authentication: it is for the cluster's probes and its operators, and a deployment does not expose it outside the cluster.
 
 | Route | Answer |
 |---|---|

@@ -49,6 +49,7 @@ The result of `handle` (steps 5 to 9), which is also the outcome of FR-028's tra
 | `declined` | 8 | the decline notice |
 | `too_long` | 9 | the line that says the message is too long (FR-068) |
 | `no_command` | 9 | the line that lists the commands |
+| `busy` | 9 | the line that says Vy is busy (FR-071) |
 | `handled` | 9 | the handler's reply |
 | `failed` | 9 | the fixed error |
 
@@ -69,7 +70,7 @@ What a handler is given (FR-008). See [contracts/commands.md](contracts/commands
 
 ### In-flight table
 
-The tasks that are handling a request: each with its activity's ID and its start time. A stopping pod waits for them and logs by ID those it could not finish (FR-026). On the socket path their number is part of "quiet" (FR-048).
+The tasks that are handling a request: each with its activity's ID and its start time. A stopping pod waits for them and logs by ID those it could not finish (FR-026). On the socket path their number is part of "quiet" (FR-048). Their number is bounded by `VY_MAX_IN_FLIGHT` (FR-071).
 
 ## Shared between pods
 
@@ -95,7 +96,7 @@ Every record expires, holds IDs and states only, and is written under `VY_STATE_
 
 A pod's ID is its host name and a random suffix made at start, so a container that restarts under the same name is a new pod.
 
-A connection ID is the name Teams' service gave a connection. It identifies no person and no chat, and is only useful to the bot that owns it.
+A connection ID is the name Teams' service gave a connection. It identifies no person and no chat. That it is useful only to the bot that owns it is an assumption about Teams: the call that names one carries that bot's own token. If the assumption were wrong, a connection ID would still open nothing by itself.
 
 ### A pod's states on the socket path
 

@@ -12,8 +12,8 @@ A list is comma separated. A duration is in seconds.
 | `VY_DELIVERY` | `http` | `http` or `socket`; anything else stops Vy (FR-001) |
 | `VY_CLIENT_ID` | empty | the bot's application ID. All three credentials, or none |
 | `VY_TENANT_ID` | empty | Vy's own tenant |
-| `VY_CLIENT_SECRET` | empty | secret; never shown |
-| `VY_ALLOWED_CONVERSATIONS` | empty | conversation IDs. Unless the environment is `production`, an empty list stops Vy (FR-016). Ignored in the local mode |
+| `VY_CLIENT_SECRET` | empty | secret; never shown. Read at start only: a new one takes a restart |
+| `VY_ALLOWED_CONVERSATIONS` | empty | whole conversation IDs, matched exactly; no wildcard. Unless the environment is `production`, an empty list stops Vy. In `production` a list that is not empty stops Vy (FR-016). Ignored in the local mode |
 
 **The local mode** (FR-018) is having none of the three credentials. Vy then accepts unauthenticated activities and skips the tenant check and the allowed-conversations guard. It refuses to start in that mode when `VY_DELIVERY` is `socket`, when a listening address is not loopback, or when it finds itself in a cluster.
 
@@ -32,19 +32,21 @@ A list is comma separated. A duration is in seconds.
 
 | Setting | Default | Rule |
 |---|---|---|
-| `VY_REPLY_HOSTS` | `smba.trafficmanager.net` | exact host names Vy may reply to; no wildcard, not empty (FR-019) |
+| `VY_REPLY_HOSTS` | `smba.trafficmanager.net` | exact host names Vy may reply to; no wildcard, not empty (FR-019). The default is the public cloud's; a deployment in another Microsoft cloud sets its own |
 | `VY_DECLINE_FILE` | empty | the file that holds `on` or `off`, read without regard to case or surrounding white space; any other content declines (R11). Required unless the environment is `development` |
 | `VY_DECLINE_POLL_SECONDS` | `15` | 1 to 60 |
 | `VY_MAX_ACTIVITY_BYTES` | `262144` | an inbound activity over it is refused (FR-068) |
 | `VY_MAX_TEXT_CHARS` | `4000` | an addressed message over it is not routed (FR-068) |
 | `VY_HANDLER_SECONDS` | `60` | the time limit of one handler's task (R3) |
+| `VY_MAX_IN_FLIGHT` | `32` | the requests a pod handles at one time; one over it gets the busy line (FR-071) |
 
 ## Shared state
 
 | Setting | Default | Rule |
 |---|---|---|
 | `VY_STATE_URL` | empty | a Redis URL. `rediss://` with credentials, except to a loopback host. Empty is allowed in `development` only, and means a store inside the process |
-| `VY_STATE_PREFIX` | `vy` | the start of every key |
+| `VY_STATE_CA_FILE` | empty | the authority the store's certificate is verified against; empty means the bundled list. Verification is never off outside loopback |
+| `VY_STATE_PREFIX` | `vy` | the start of every key, before a digest of the bot's client ID |
 | `VY_DEDUP_TTL_SECONDS` | `600` | at least 60, and at least ten times the next setting (FR-009) |
 | `VY_UPDATE_WINDOW_SECONDS` | `5` | the window of FR-054; provisional until the walking skeleton's record |
 
@@ -81,4 +83,5 @@ With the defaults a stop needs up to 15 s for a taker, 5 s for a renewal under w
 - The arrival log exists whenever the environment is not `production`, and never in `production` (FR-065).
 - The diagnostic commands exist whenever the environment is not `production` (FR-060).
 - The bundled certificate authorities and the Microsoft hosts they are checked for (FR-020).
+- An explicit proxy: the environment's proxy settings are ignored for Microsoft's hosts, and this feature has no setting for one (the spec's assumptions).
 - The LLM settings already in `.env.example` are spec 003's and are not read by this feature.
