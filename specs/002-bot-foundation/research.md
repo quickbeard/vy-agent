@@ -239,6 +239,7 @@ Constitution principle VII asks that each be named and justified.
 | `aiohttp` | runtime, already installed through the SDK | the shared connector of the reply client (R6) |
 | `certifi` | runtime, already installed through `httpx` | the bundled authorities (R7) |
 | `uvicorn` | runtime, already installed through `fastapi[standard]` | Vy embeds the server (R8) |
+| `pyjwt`, with its cryptography extra | runtime, already installed through the SDK | Vy checks Bot Service's token itself (R8) |
 | `import-linter` | development | the boundary check (R1) |
 
 `openai` and `tiktoken` stay in `pyproject.toml` for spec 003 and are not imported by this feature.
