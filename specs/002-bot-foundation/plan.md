@@ -36,7 +36,7 @@ The approach, in five points:
 
 **Constraints**: no inbound access on the socket path; at most four connections a region, and three pods until four are shown safe (FR-056); a store call is limited to 0.5 s; a stop fits the pod's grace period; no content in logs, counts or shared state; nothing listens beyond loopback in the local mode
 
-**Scale/Scope**: two or three pods; every message of every conversation Vy is installed in arrives, and few are addressed to it; 70 functional requirements, 15 success criteria, 6 user stories; this feature has two commands, both diagnostic
+**Scale/Scope**: two or three pods; every message of every conversation Vy is installed in arrives, and few are addressed to it; 71 functional requirements, 16 success criteria, 6 user stories; this feature has two commands, both diagnostic
 
 ## Constitution Check
 
@@ -172,7 +172,7 @@ docs/
 | Requirements | Decisions | Contract |
 |---|---|---|
 | Receiving and routing (FR-001 to FR-012, FR-066, FR-067) | R1 to R4, R10, R12 | [commands.md](contracts/commands.md) |
-| Guards (FR-013 to FR-022, FR-068) | R5 to R7, R11, R19 | [settings.md](contracts/settings.md), [http.md](contracts/http.md) |
+| Guards (FR-013 to FR-022, FR-068, FR-071) | R3, R5 to R7, R11, R19 | [settings.md](contracts/settings.md), [http.md](contracts/http.md) |
 | Configuration (FR-023, FR-024) | R19 | [settings.md](contracts/settings.md) |
 | Starting, stopping and observing (FR-025 to FR-029, FR-044) | R5, R16 to R18 | [http.md](contracts/http.md), [logs-and-counts.md](contracts/logs-and-counts.md) |
 | Image, checks and the boundary (FR-030 to FR-032) | R1, R21 | |
@@ -194,7 +194,7 @@ For `/speckit-tasks`, which writes the phases. The order follows the spec's prio
 7. **US5**: the README's local path, the dev bot's documentation, the manifest template.
 8. **US6**: `read`, the two scripts, the documentation of socket mode, then the run in staging.
 
-The twelve facts still to confirm (the end of [research.md](research.md)) are each the first task of the phase that depends on them.
+The thirteen facts still to confirm (the end of [research.md](research.md)) are each the first task of the phase that depends on them.
 
 ## The prototype
 

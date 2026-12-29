@@ -101,7 +101,7 @@ Done by a person, with the staging deployment's own bot, manifests and record. N
 
 **Then, in order:**
 
-1. `echo hello` and `read` in the test group chat, and `echo hello` in a one-on-one chat by a test user for whom an admin pre-installed Vy (US6, scenarios 1 to 3; SC-011).
+1. `echo hello` and `read` in the test group chat, and `echo hello` in a one-on-one chat by a test user for whom an admin pre-installed Vy (US6, scenarios 1 to 3; SC-011). A mention of Vy from a second test chat, where Vy is installed and which is not listed, gets no reply (SC-003).
 2. At least 100 `echo` requests, for the times of SC-001.
 3. The decline switch turned on and off, timed on every pod (SC-005).
 4. The written list of actions of US6, scenario 4, each done once in a test conversation. Then:

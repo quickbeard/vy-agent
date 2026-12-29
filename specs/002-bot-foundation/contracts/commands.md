@@ -79,6 +79,7 @@ In English (the spec's assumptions). None carries content from a message.
 | The switch is on | "Vy is switched off for now. Please try again later." |
 | A handler failed | "Something went wrong on my side. Please try again." |
 | The text is over the limit | "That message is too long for me to handle." |
+| The pod is at its bound of requests | "I'm busy right now. Please try again in a moment." |
 
 The wording may change in implementation; that each is fixed, short and free of content may not.
 
