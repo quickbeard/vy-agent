@@ -33,7 +33,7 @@ A list is comma separated. A duration is in seconds.
 | Setting | Default | Rule |
 |---|---|---|
 | `VY_REPLY_HOSTS` | `smba.trafficmanager.net` | exact host names Vy may reply to; no wildcard, not empty (FR-019) |
-| `VY_DECLINE_FILE` | empty | the file that holds `on` or `off` (R11). Required unless the environment is `development` |
+| `VY_DECLINE_FILE` | empty | the file that holds `on` or `off`, read without regard to case or surrounding white space; any other content declines (R11). Required unless the environment is `development` |
 | `VY_DECLINE_POLL_SECONDS` | `15` | 1 to 60 |
 | `VY_MAX_ACTIVITY_BYTES` | `262144` | an inbound activity over it is refused (FR-068) |
 | `VY_MAX_TEXT_CHARS` | `4000` | an addressed message over it is not routed (FR-068) |
@@ -63,10 +63,11 @@ Read only when `VY_DELIVERY` is `socket`.
 | `VY_SOCKET_QUIET_SECONDS` | `5` | no message for this long, and nothing in flight, is quiet (FR-048) |
 | `VY_SOCKET_QUIET_LIMIT_SECONDS` | `20` | the wait for quiet ends here whatever arrives (FR-048) |
 | `VY_SOCKET_RECORD_SECONDS` | `20` | a holder's entry is lost this long after its last heartbeat (FR-052); at least four heartbeats |
-| `VY_SOCKET_UNTAKEN_SECONDS` | `300` | how long a stop that no pod took over stays on record (FR-046) |
+| `VY_SOCKET_UNTAKEN_SECONDS` | `120` | how long a stop that no pod took over stays on record (FR-046) |
+| `VY_SOCKET_UNTAKEN_WAIT_SECONDS` | `20` | how long a pod stands by with no offer before it claims such a record (R15) |
 | `VY_SOCKET_FRAMES_SECONDS` | `600` | how often each region's frames and longest silence are recorded (FR-057) |
 
-With the defaults a stop needs up to 15 + 15 + 20 + 5 = 55 s, so a deployment in socket mode sets a termination grace period of 60 s and `VY_STOP_GRACE_SECONDS=60`.
+With the defaults a stop needs up to 15 s for a taker, 5 s for a renewal under way, 15 s for the taker to connect, 20 s for quiet and a margin of 5 s: 60 s. So a deployment in socket mode sets a termination grace period of 65 s and `VY_STOP_GRACE_SECONDS=65`.
 
 ## Observing
 

@@ -42,7 +42,7 @@ What the suite shows, with no credentials and nothing but loopback:
 | Shown | Where | Criteria |
 |---|---|---|
 | Each acceptance scenario of US1 and US2, with made-up activities on both paths | the pipeline's and the guards' tests | SC-002, SC-003 |
-| An activity delivered twice, to one pod or to two at once, is answered once | the store's contract tests, against both stores | SC-004 |
+| An activity delivered twice, to one pod or to two at once, is answered once, and one ID from two conversations is answered in both | the store's contract tests, against both stores | SC-004 |
 | A stop at a random moment of the start or the life ends in time | the trials | SC-007 |
 | A certificate no public authority issued stops Vy, whatever the environment's trust settings | the outbound clients' tests, against a local stand-in | SC-008 |
 | A dead idle connection fails or recovers within 10 s | the proxy test, on Linux, macOS and Windows in CI | SC-009 |
@@ -97,7 +97,7 @@ Expected: Vy answers `echo` in that chat and in no other; it opens no port but t
 
 Done by a person, with the staging deployment's own bot, manifests and record. Nothing that identifies the tenant goes into this repository (FR-063).
 
-**Deploy**: the image CI built, at least two pods, `VY_ENVIRONMENT=staging`, the delivery path the deployment chose, Redis with authentication and TLS, the decline file mounted from a ConfigMap, and on the socket path a termination grace period of 60 s.
+**Deploy**: the image CI built, at least two pods, `VY_ENVIRONMENT=staging`, the delivery path the deployment chose, Redis with authentication and TLS, the decline file mounted from a ConfigMap, and on the socket path a termination grace period of 65 s.
 
 **Then, in order:**
 

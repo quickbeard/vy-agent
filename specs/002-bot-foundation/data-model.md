@@ -18,13 +18,13 @@ Vy's own picture of one activity, built by the Teams adapter from the SDK's `Act
 | `conversation_kind` | `one_on_one`, `group_chat` or `meeting_chat` | `meeting_chat` is not produced until the rule of FR-034 is fixed |
 | `tenant_id` | the tenant the activity names | compared with Vy's own at step 2 |
 | `sender_id` | the sender's ID | an opaque ID; never a name |
-| `sender_kind` | `person` or `app` | `app` covers bots, Vy included (FR-067) |
+| `sender_kind` | `person` or `app` | `app` covers bots, Vy included (FR-067). The adapter's rule: a `person` carries a directory object ID and is not marked as a bot; anything else is an `app`. A message that an automation posts with a person's account carries that person's ID. Confirmed or changed from the walking skeleton's record of a message posted by another app |
 | `recipient_id` | Vy's own ID in this conversation | what a mention must name (FR-004) |
 | `mentioned_ids` | the IDs named by the activity's mention entities | text is never searched for a mention |
 | `own_mention_texts` | the text of each mention of Vy, as its entity gives it | removed before a command is matched (FR-006) |
 | `quoted_ids` | the IDs of the activity's quoted-reply entities | a placeholder is removed only when its ID is here (FR-006) |
 | `text` | the message's text | content: in memory only, never logged or stored |
-| `created_at` | when Teams created the message | for an update: the message's ID read as milliseconds (R12) |
+| `created_at` | when Teams created the message | for an update: the message's ID read as milliseconds (R12). An ID that is not all digits, or is not a plausible time, gives no creation time, and the update is then an edit (FR-054) |
 | `timestamp` | the activity's own timestamp, from Teams | for an update: when the update was made |
 | `reply_host` | the host of the activity's reply address | checked against the allowed hosts before any reply (FR-019) |
 | `arrival` | where it arrived: the path, and on the socket path the envelope's ID, the connection and the region | for the arrival log only; nothing after `admit` reads it (FR-002) |
@@ -79,8 +79,8 @@ Every record expires, holds IDs and states only, and is written under `VY_STATE_
 
 | | |
 |---|---|
-| Identity | an activity's ID; for an update handled as a message, the message's ID |
-| Holds | nothing but the ID |
+| Identity | an activity's ID in its conversation; for an update handled as a message, the message's ID in its conversation |
+| Holds | nothing: its key is a digest of the two IDs (R10) |
 | Life | `VY_DEDUP_TTL_SECONDS` |
 | Rule | created in one atomic step; the pod that creates it handles the activity (FR-009) |
 
@@ -124,7 +124,7 @@ Read once at start and validated (FR-023). The full list is [contracts/settings.
 
 ### The decline switch's state
 
-Held in each pod's memory: `off`, `on`, `unread` (never read since the pod started) or `stale` (read before, and not now). The source is the file of R11. `unread` declines and is not ready; `stale` keeps the last of `off` and `on`.
+Held in each pod's memory: `off`, `on`, `invalid` (read, and neither word), `unread` (never read since the pod started) or `stale` (read before, and not now). The source is the file of R11. `invalid` declines as `on` does; `unread` declines and is not ready; `stale` keeps the last state read.
 
 ## Records the walking skeleton produces
 

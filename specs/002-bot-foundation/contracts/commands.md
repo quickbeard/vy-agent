@@ -55,7 +55,7 @@ class Replier(Protocol):
     async def send(self, text: str) -> None: ...
 ```
 
-- `send` posts plain text with no entities, so nothing a person typed can become a mention, a link preview or a card.
+- `send` posts text with the activity's text format set to plain, and with no entities and no attachments. Teams renders a bot's text as Markdown unless the format says otherwise, so without it an `echo` of a Markdown link would be a link, and of a Markdown image a picture that every reader's client fetches. A test sends a line of Markdown and checks the format on the wire.
 - It may be called more than once, and after the activity was acknowledged.
 - Private delivery, editing and deleting are spec 004's additions to this interface.
 

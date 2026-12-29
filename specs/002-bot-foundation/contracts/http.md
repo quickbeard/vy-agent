@@ -53,9 +53,10 @@ Both answer a small JSON body of states. Example of `/readyz` on the socket path
 | `delivery` | `http` or `socket` |
 | `role` | socket path: `starting`, `standing_by`, `connecting`, `holding`, `giving`, `quiet`, `closed`. HTTPS path: `starting`, `serving`, `stopping` |
 | `regions` | socket path: each region as `connected`, `connecting`, `refused` or `unreachable`; a region that is not required is marked so |
-| `switch` | `off`, `on`, `unread`, `stale`, or `none` in development with no file |
+| `switch` | `off`, `on`, `invalid`, `unread`, `stale`, or `none` in development with no file |
 | `store` | `ok`, `unavailable`, or `local` for the store inside the process |
 | `sign_in` | `ok` or `failing` |
+| `unreachable` | the Microsoft hosts Vy calls and can't reach now, by name; absent when there are none |
 
 Only `ready` decides the status code. A store that is unavailable, a sign-in that is failing after the first token, and a region that is not required are reported and do not fail readiness (FR-027). The body holds no content, no ID of a person or a conversation, no host name of a deployment and no secret.
 

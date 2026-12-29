@@ -153,7 +153,8 @@ teams/
 scripts/
 ├── ci/
 │   ├── image.sh             # build, run, probe, stop, scan (R21)
-│   └── imports.sh           # the boundary check, as CI's lint job runs it
+│   ├── imports.sh           # the boundary check, as CI's lint job runs it
+│   └── transport_drift.sh   # the copied transport against Microsoft's latest release, on a schedule (R13)
 └── skeleton/
     ├── delivery_record.py   # FR-062
     └── loss_run.py          # FR-070
@@ -193,7 +194,7 @@ For `/speckit-tasks`, which writes the phases. The order follows the spec's prio
 7. **US5**: the README's local path, the dev bot's documentation, the manifest template.
 8. **US6**: `read`, the two scripts, the documentation of socket mode, then the run in staging.
 
-The nine facts still to confirm (the end of [research.md](research.md)) are each the first task of the phase that depends on them.
+The twelve facts still to confirm (the end of [research.md](research.md)) are each the first task of the phase that depends on them.
 
 ## The prototype
 
@@ -207,4 +208,4 @@ No principle is violated. One entry is recorded so that a reviewer other than th
 
 | Violation | Why Needed | Simpler Alternative Rejected Because |
 |---|---|---|
-| A folder under `src/` is left out of Ruff, pyright, Semgrep and coverage: `src/vy_agent/delivery/socket/transport/`. Principle V forbids leaving out first-party code under `src/` | The folder is Microsoft's code, copied unchanged (FR-042). It is not first-party code, and each tool's configuration says so beside the exclusion. Its behaviour is tested through Vy's host, against the stand-in | Fixing its findings would change the files, against FR-042, and every later copy would lose the fixes. Keeping it outside `src/` would need a second package for seven files that only the socket path imports |
+| A folder under `src/` is left out of Ruff, pyright, Semgrep and coverage: `src/vy_agent/delivery/socket/transport/`. Principle V forbids leaving out first-party code under `src/` | The folder is Microsoft's code, copied unchanged (FR-042). It is not first-party code, and each tool's configuration says so beside the exclusion. Its behaviour is tested through Vy's host, against the stand-in. The copy is also outside every vulnerability scan, since it is not a package: a scheduled CI job compares the seven files with the same files at the latest release of `microsoft/teams.py` and fails when they differ, and Semgrep is run once over the copy when it is added (R13) | Fixing its findings would change the files, against FR-042, and every later copy would lose the fixes. Keeping it outside `src/` would need a second package for seven files that only the socket path imports |

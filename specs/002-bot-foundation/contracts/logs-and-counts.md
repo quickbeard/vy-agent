@@ -37,6 +37,7 @@ A line may carry only these fields. A field outside the list fails the tests and
 | `switch`, `store`, `sign_in` | a change of state | all |
 | `token` | a token fetched from the sign-in service, with its duration; never the token | all |
 | `refused_call` | an outbound call to a host outside the list (FR-019) | all |
+| `host_unreachable`, `certificate_failed` | a Microsoft host that can't be reached, or whose certificate did not verify, by its name (FR-020) | all |
 | `connecting`, `socket_ready`, `socket_lost` | socket path: a connection's life (FR-057) | all |
 | `frames` | socket path: each region's frames and longest silence, at an interval (FR-057) | all |
 | `held`, `released`, `held_lost` | socket path: an activity held for a ready frame, by ID (FR-053) | all |
@@ -64,6 +65,7 @@ Each is a number since the pod started, by the labels shown. No label is an ID.
 | `connections_lost` | cause, region, in a stop or not | FR-057, FR-058 |
 | `connections_refused` | region, kind (`first`, `renewal`, `takeover`) | FR-056 |
 | `renewals_refused_while_giving` | | FR-050 |
+| `renewal_waits_expired` | | R15 |
 | `stops` | `taken_over`, `no_taker`, `failed`, `forced` | FR-058 |
 | `one_pod_short_seconds` | | FR-058 |
 | `standby_connected_alone` | reason (`lost_pod`, `untaken_stop`, `failed_takeover`, `wait_ended`, `store_unavailable`) | FR-058 |
