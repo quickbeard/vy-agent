@@ -415,14 +415,16 @@ Microsoft documents the wire protocol so it can be implemented outside its SDKs,
 
 **Decision record (28 Dec 2026): a go with a stated loss.** Teams socket mode is a supported delivery path for Vy, chosen per deployment with `VY_DELIVERY=socket`, beside the HTTPS endpoint (§2, §5). A plain go was not open: the quiet run lost messages with nothing stopped, so since 23 Dec the choice was between this and a no-go (exit criteria above).
 
+**One condition, added on 29 Dec 2026 from the review of question 8's record: the loss on requests is measured before socket mode is supported in production.** The loss this go states was measured on messages that mention no one, which Vy drops; a request reaches the bot another way, and the spike has none lost of 430 requests, which bounds their loss at about 1 in 117 and no better. The measurement is at least 4,700 requests at one every 45 s with nothing stopped, passing with at most 4 lost. It was not run when the spike closed, for want of time. It can run on the spike's own deployment while that still exists, with the flow that sent question 8's requests, or on spec 002's walking skeleton. If it fails, socket mode's support is decided again (exit criteria above, go with a stated loss).
+
 What it rests on, each against its exit criterion:
 - **Questions 1, 2 and 4 pass.** Socket mode is enabled for the test tenant and a new bot; group-chat messages arrive over the socket with RSC honoured; and the Agents SDK's reply path works with them, for a public reply, a private one and a message sent after the turn.
 - **Question 5, an orderly stop.** The repeat of the loss test passed the bar set before it ran: in 130 orderly stops, none of the 437 messages sent from 1 s before to 5 s after a stop was lost or delivered twice. Counted over whole stops, with a stopping pod handing its connections to one standing by, a stop cost 1 message in 230 stops.
-- **The loss with nothing stopped is inside the figure a go accepts.** Over every message sent with nothing stopped, 12 of 25,002 were lost: about 1 in 2,100, between 1 in 4,000 and 1 in 1,190 (95%), against at most 1 in 1,000. By cluster it is 9 of 11,960 on the first, whose interval reaches past 1 in 1,000, and 3 of 13,042 on the second.
-- **Question 8 has its numbers.** The delay to the pod is a median of 0.25 to 0.29 s for a request. At one request every 46 s, 100 of 100 were answered within 3 s, against a line of at least 95 stated before the run, and the same held up to requests 7 s apart while the bot received 1.4 messages a second. No reply took more than 0.84 s from the handler's start, against the 25 s deadline.
+- **The loss with nothing stopped is inside the figure a go accepts.** Over every message sent with nothing stopped, 12 of 25,002 were lost: about 1 in 2,100, between 1 in 4,000 and 1 in 1,190 (95%), against at most 1 in 1,000. By cluster it is 9 of 11,960 on the first, whose interval reaches past 1 in 1,000, and 3 of 13,042 on the second. Of the 25,002, 430 were requests; the rest mention no one (the condition above).
+- **Question 8 has its numbers.** The delay to the pod is a median of 0.25 to 0.29 s for a request. At one request every 46 s, 100 of 100 were answered within 3 s, against a line of at least 95 stated before the run, and the same held with requests 7 s apart while the bot received one message every 1.5 s for twelve minutes without a break, and up to 1.4 messages a second in spells of under a minute. No reply took more than 0.84 s from the handler's start, against the 25 s deadline.
 
 What a deployment is told, since this is the loss the go states:
-- With nothing stopped, about 1 message in 2,100 does not reach Vy; by network, between about 1 in 1,300 and 1 in 4,300. Teams neither queues nor retries, and the person who asked sees nothing.
+- With nothing stopped, about 1 message in 2,100 does not reach Vy; by network, between about 1 in 1,300 and 1 in 4,300. Teams neither queues nor retries, and the person who asked sees nothing. The figure is for messages that mention no one; for a request it is a bound of about 1 in 117 until the condition above is met.
 - A pod's orderly stop costs about 1 message in 230 stops, with the handover in place.
 - A connection that dies unannounced loses what Teams routes to it for up to 30 s. The spike saw it once, and it cost six messages.
 - Socket mode is a public preview that Microsoft describes as for development and testing, and Vy's host for it is not supported by Microsoft (§5, §11).
@@ -432,17 +434,19 @@ What Vy's build takes from it. The research note's findings are requirements for
 - An activity that arrives before its connection's ready frame is held and dispatched when the frame comes, and a `messageUpdate` for a message just created and not yet handled is treated as the message (finding 17). These two kinds account for all three messages lost on the second cluster. Neither remedy has been tested.
 - An activity ID is handled once across pods (finding 14), and a dead connection is found sooner than the transport's 30 s, or at least counted (finding 13).
 - Vy's help says to ask again when no "Working on it…" comes within a few seconds, and Vy counts unplanned drops and the seconds a connection may have been dead (exit criteria above).
+- Vy's host gives the Agents SDK's adapter an HTTP client that keeps its connection. As shipped, the SDK opens a new connection to Teams for every reply (research note, question 8's run).
+- A late copy of a message is expected: seven messages of about 34,000 took 3.5 to 15.9 s to arrive with nothing happening, so the record of handled activity IDs outlives that, and no window is measured on a pod's clock (research note, question 8's run).
 
 What it does not cover:
 - Question 3's mix of socket mode and HTTPS on one bot registration, and question 7's single sign-on: not tested.
 - A node or network loss that leaves connections half open, a region that fails to connect, a 429, a scale-down, and a rollout between two builds that both hand over (research note, answer 5).
-- A busy team's channels: the load was three group chats sending the bot up to 1.4 messages a second, and the sender was held back before the bot was.
+- A busy team's channels: the load was three group chats, the bot carried one message every 1.5 s without a break and up to 1.4 a second only in spells of under a minute, and the sender was held back before the bot was.
 - Vy's own time. The requests did no work, so the 3-second target has been shown for the path and not for Vy; spec 002's walking skeleton measures it again (§3).
 - The first cluster's two losses at the pace of real requests, which no log explains.
 
 Proposed, and not decided by this record: the two clusters differed by about three to one, so a deployment's own network decides its figure. A deployment that chooses socket mode would measure its own loss before production, with nothing stopped and at the pace of real requests, and hold it to the same 1 in 1,000. Whether that becomes a row of the deployment checklist (§9), and at what size, is decided with spec 006.
 
-What follows: the prototype and the deployment pieces that exist only for it are removed from `dev` once spec 002 has taken from the prototype what it needs (deliverables above); spec 002 builds the host in `vy/delivery/socket_mode/` from the pinned transport; and local development runs in socket mode against each developer's own dev bot (above).
+What follows: the prototype and the deployment pieces that exist only for it are removed from `dev` once spec 002 has taken from the prototype what it needs, and once the measurement on requests has run there or has been left to the walking skeleton (deliverables above); spec 002 builds the host in `vy/delivery/socket_mode/` from the pinned transport; and local development runs in socket mode against each developer's own dev bot (above).
 
 ## 7. Development process: Spec-Kit
 
