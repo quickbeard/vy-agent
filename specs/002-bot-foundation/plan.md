@@ -208,7 +208,7 @@ Of the fourteen facts still to confirm (the end of [research.md](research.md)), 
 
 ## The prototype
 
-This design has taken from `spikes/socket-mode/` what it needs (R25). Its removal from `dev` is a pull request of its own after this one, as PLAN.md §6 says.
+This design has taken from `spikes/socket-mode/` what it needs (R25). It was removed from `dev` on 30 December 2026, in a pull request of its own, as PLAN.md §6 says.
 
 ## Complexity Tracking
 

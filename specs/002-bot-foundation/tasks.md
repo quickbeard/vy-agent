@@ -265,7 +265,7 @@ Single project in the src layout: `src/vy_agent/`, `tests/`, `scripts/`, `teams/
 
 **Purpose**: what touches several stories, and what the spec leaves to a change of its own
 
-- [ ] T111 [P] Remove the prototype from `dev` in a pull request of its own: the folder `spikes/`, and its lines in `.env.example` and `README.md`, and write the last commit that holds the folder into R25 of `specs/002-bot-foundation/research.md` (R25, PLAN.md §6). It can be done at any time after this design is merged
+- [x] T111 [P] Remove the prototype from `dev` in a pull request of its own: the folder `spikes/`, and its lines in `.env.example` and `README.md`, and write the last commit that holds the folder into R25 of `specs/002-bot-foundation/research.md` (R25, PLAN.md §6). It can be done at any time after this design is merged
 - [ ] T112 [P] Change the wording of `PLAN.md` §1 and §10 on the arrival log, in a change of its own, as the spec's assumptions say
 - [ ] T113 [P] Say in `docs/bot-registration.md` that the HTTPS path has not run against Teams, and what its first deployment checks before it serves people: fact 1, by the counts of requests rejected for a wrong issuer and for no reply address (FR-061, R8)
 - [ ] T114 Raise the coverage floor in `pyproject.toml` if the suite's figure is above it, and check that no first-party path is left out of a gate (constitution principle V)

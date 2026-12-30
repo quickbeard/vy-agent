@@ -452,7 +452,7 @@ What it does not cover:
 
 Proposed, and not decided by this record: the two clusters differed by about three to one, so a deployment's own network decides its figure. A deployment that chooses socket mode would measure its own loss before production, with nothing stopped and at the pace of real requests, and hold it to the same 1 in 1,000. Whether that becomes a row of the deployment checklist (§9), and at what size, is decided with spec 006.
 
-What follows: the prototype and the deployment pieces that exist only for it are removed from `dev` once spec 002 has taken from the prototype what it needs (deliverables above); spec 002 builds the host in `vy/delivery/socket_mode/` from the pinned transport; and local development runs in socket mode against each developer's own dev bot (above).
+What follows: the prototype was removed from `dev` on 30 Dec 2026, once spec 002's design had taken from it what it needs (deliverables above), and the deployment pieces that exist only for it go with each deployment's own manifests; spec 002 builds the host in `src/vy_agent/delivery/socket/` from the pinned transport; and local development runs in socket mode against each developer's own dev bot (above).
 
 ## 7. Development process: Spec-Kit
 
