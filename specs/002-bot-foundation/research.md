@@ -2,7 +2,7 @@
 
 **Feature**: `002-bot-foundation` | **Date**: 2026-12-29 | **Spec**: [spec.md](spec.md)
 
-Decisions the plan rests on, each with its reason and what was rejected. "The research note" is `specs/001-socket-mode-spike/research.md`. "The prototype" is `spikes/socket-mode/`, last held by the `dev` commit this design was written against. Library facts were read from the versions `uv.lock` pins: the Agents SDK packages 1.10.0, MSAL 1.39.0, uvicorn 0.56.0, and the transport copied from `microsoft/teams.py` v2.2.2.
+Decisions the plan rests on, each with its reason and what was rejected. "The research note" is `specs/001-socket-mode-spike/research.md`. "The prototype" is `spikes/socket-mode/`, which was removed from `dev` on 30 December 2026 and is in its history (R25). Library facts were read from the versions `uv.lock` pins: the Agents SDK packages 1.10.0, MSAL 1.39.0, uvicorn 0.56.0, and the transport copied from `microsoft/teams.py` v2.2.2.
 
 Nothing in the Technical Context is left as NEEDS CLARIFICATION. Fourteen facts about libraries and about Teams are still to be confirmed, each by the task that `tasks.md` names for it; each is listed at the end with what the design does if it turns out otherwise.
 
@@ -225,7 +225,7 @@ The prototype is a reference and not a base (the spec's assumptions). What this 
 
 It does not take the pod-to-pod endpoint (R15), the hooks on private names (R13), the global socket options (R5), or the experiment's switches.
 
-With this design merged, nothing more is needed from `spikes/` on `dev`, and its removal is a pull request of its own: the folder, the prototype's lines in `.env.example` and the README, and in each deployment's own manifests the prototype's Service, port and policy rule. The files stay in the history, and the pull request that removes them writes the last commit of `dev` that holds them into this decision.
+With this design merged, nothing more is needed from `spikes/` on `dev`, and its removal is a pull request of its own: the folder, the prototype's lines in `.env.example` and the README, and in each deployment's own manifests the prototype's Service, port and policy rule. It was removed on 30 December 2026, and the files stay in the history. The last commit that holds them is the one before the removal: `git log -1 --format=%H -- spikes/` names the commit that removed the folder, and that commit's parent holds it. No hash is written here, since a copy of the repository with its own history has its own.
 
 ## R26. New dependencies
 

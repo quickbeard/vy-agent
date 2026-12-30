@@ -8,7 +8,7 @@ Her focus is security incidents. In the group chats and channels where a team wo
 - **Channels:** Microsoft Teams first. The Agents SDK can serve other channels, such as web chat, later
 - **Languages:** Vietnamese and English, in plain language or as commands
 - **LLM:** OpenAI-compatible providers over Chat Completions or the Responses API, with presets for OpenAI, LiteLLM, OpenRouter and Ollama. LiteLLM, the reference production preset, is tested end to end, and any other preset can be on demand; all are stub-tested in CI. Anthropic later
-- **Message delivery:** chosen per deployment with `VY_DELIVERY=http|socket`: an HTTPS endpoint, Microsoft's recommendation for production, where the network policy allows a filtered inbound endpoint; Teams socket mode (public preview, Teams only) where it doesn't. Microsoft ships socket mode only in the Teams SDK, so Vy builds its own socket-mode host for the Agents SDK from the Teams SDK's MIT-licensed source. A spike is testing it ([PLAN.md §6](PLAN.md#6-socket-mode-spike-timeboxed))
+- **Message delivery:** chosen per deployment with `VY_DELIVERY=http|socket`: an HTTPS endpoint, Microsoft's recommendation for production, where the network policy allows a filtered inbound endpoint; Teams socket mode (public preview, Teams only) where it doesn't. Microsoft ships socket mode only in the Teams SDK, so Vy builds its own socket-mode host for the Agents SDK from the Teams SDK's MIT-licensed source. A spike tested it: socket mode is supported for development and staging, and for production once the loss on requests has been measured ([PLAN.md §6](PLAN.md#6-socket-mode-spike-timeboxed))
 - **Runs on:** Kubernetes
 - **Developed with:** [Spec Kit](https://github.com/github/spec-kit) (spec-driven development)
 
@@ -16,7 +16,7 @@ See [PLAN.md](PLAN.md) for scope, architecture, tech stack, the delivery options
 
 Each deployment, an organization's or a person's, keeps its own record (its answers, approvals and settings) outside this repository, starting from the template in [docs/deployment-record.example.md](docs/deployment-record.example.md) ([PLAN.md §9](PLAN.md#9-roadmap)).
 
-> Status: planning, with the socket-mode spike under way in `spikes/`. No application code yet.
+> Status: the socket-mode spike is closed, and its prototype is removed. Spec 002, the bot foundation, is specified and designed, and its tasks are written. No application code yet.
 
 ## Development
 
