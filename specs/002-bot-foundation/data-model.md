@@ -18,7 +18,7 @@ Vy's own picture of one activity, built by the Teams adapter from the SDK's `Act
 | `conversation_kind` | `one_on_one`, `group_chat` or `meeting_chat` | `meeting_chat` is not produced until the rule of FR-034 is fixed |
 | `tenant_id` | the tenant the activity names | compared with Vy's own at step 2 |
 | `sender_id` | the sender's ID | an opaque ID; never a name |
-| `sender_object_id` | the sender's directory object ID, in lower case | what the investigator's list of users holds (FR-073). Missing for an app, and for a person whose activity carries none. Never logged, counted or stored |
+| `sender_object_id` | the sender's directory object ID, in lower case | what the investigator's list of users holds (FR-073). Missing for an app. By the rule of `sender_kind` below, a sender without one is an app and ends at step 6; if that rule changes (research.md, fact 12), a person without one is refused at step 6a. Never logged, counted or stored in this feature |
 | `sender_kind` | `person` or `app` | `app` covers bots, Vy included (FR-067). The adapter's rule: a `person` carries a directory object ID and is not marked as a bot; anything else is an `app`. A message that an automation posts with a person's account carries that person's ID. Confirmed or changed from the walking skeleton's record of a message posted by another app |
 | `recipient_id` | Vy's own ID in this conversation | what a mention must name (FR-004) |
 | `mentioned_ids` | the IDs named by the activity's mention entities | text is never searched for a mention |
@@ -65,7 +65,7 @@ What a handler is given (FR-008). See [contracts/commands.md](contracts/commands
 |---|---|
 | `activity_id` | for tracing |
 | `requester_id` | who asked |
-| `requester_object_id` | the requester's directory object ID, where the activity carried one: `Inbound.sender_object_id`. For a handler that must check who asked a second time; never logged |
+| `requester_object_id` | the requester's directory object ID, where the activity carried one: `Inbound.sender_object_id`. For a handler that must check who asked a second time; never logged in this feature |
 | `conversation_id`, `conversation_kind` | where |
 | `text` | the text after the command word, unparsed |
 

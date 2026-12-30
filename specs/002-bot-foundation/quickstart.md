@@ -25,6 +25,7 @@ Expected:
 - The log has one `request` line with `outcome` `handled` and no text of the message.
 - `ss -ltn` (or the platform's equivalent) shows Vy on loopback addresses only.
 - Typing a word that is no command gets the line that lists `echo` and `read`.
+- No reply at all, with the count `dropped` and the reason `unaddressed` going up, means that Vy took the Playground's sender for an app: a sender with no directory object ID is one (data-model.md `Inbound.sender_kind`).
 
 From clone to the first reply should take under 15 minutes (SC-006).
 
@@ -95,7 +96,7 @@ Expected: Vy answers `echo` in that chat and in no other; it opens no port but t
 
 Done by a person, with the staging deployment's own bot, manifests and record. Nothing that identifies the tenant goes into this repository (FR-063).
 
-**Deploy**: the image CI built, at least two pods, `VY_ENVIRONMENT=staging`, the delivery path the deployment chose, Redis with authentication and TLS, the decline file mounted from a ConfigMap, and on the socket path a termination grace period of 65 s. Where the skeleton runs as the investigator, every tester and the account that sends step 6's requests are on `VY_AGENT_ALLOWED_USERS`.
+**Deploy**: the image CI built, at least two pods, `VY_ENVIRONMENT=staging`, the delivery path the deployment chose, Redis with authentication and TLS, the decline file mounted from a ConfigMap, and on the socket path a termination grace period of 65 s. The pods set `enableServiceLinks: false`, so that no Service of the namespace puts a name into their environment (contracts/settings.md). Where the skeleton runs as the investigator, every tester and the account that sends step 6's requests are on `VY_AGENT_ALLOWED_USERS`.
 
 **Then, in order:**
 

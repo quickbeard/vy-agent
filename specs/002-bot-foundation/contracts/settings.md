@@ -30,6 +30,8 @@ A list is comma separated. A duration is in seconds.
 
 The names that later specs define are known here only to be refused. The refusal reads the environment and the settings file, since a setting this feature does not otherwise read is not a field of `Settings`. Names are compared without regard to letter case, as the settings class reads them, and a value that is empty or only white space is not set, in the environment and in the file alike.
 
+In a cluster the deployment is not the only thing that writes a pod's environment: Kubernetes gives each new pod variables for the Services of its namespace. A Service named `vy-case-mcp` gives every pod started after it `VY_CASE_MCP_SERVICE_HOST` and more, and the assistant would refuse to start at its next rollout, over a name nobody set. So both workloads set `enableServiceLinks: false`, which Vy needs for nothing, and the line a refusal prints says where such a name can come from: the deployment's settings, the settings file, or a Service of the namespace.
+
 ## Listening
 
 | Setting | Default | Rule |
