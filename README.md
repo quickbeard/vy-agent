@@ -16,7 +16,7 @@ See [PLAN.md](PLAN.md) for scope, architecture, tech stack, the delivery options
 
 Each deployment, an organization's or a person's, keeps its own record (its answers, approvals and settings) outside this repository, starting from the template in [docs/deployment-record.example.md](docs/deployment-record.example.md) ([PLAN.md §9](PLAN.md#9-roadmap)).
 
-> Status: the socket-mode spike is closed, and its prototype is removed. Spec 002, the bot foundation, is specified and designed, and its tasks are written. No application code yet.
+> Status: spec 002, the bot foundation, is being built. Its first two phases are in: settings, logs and counts, the shared store, and the clients for sign-in and replies. Vy does not answer a message yet.
 
 ## Development
 
@@ -36,7 +36,8 @@ Every gate runs in the commit hook and again in CI, on every pull request and on
 | gitleaks | Keys, tokens and passwords; rules in `.gitleaks.toml` | Staged changes | `secrets.yml`, every commit in the history |
 | Ruff | Lint and formatting; settings under `[tool.ruff]` in `pyproject.toml` | `ruff check --fix`, `ruff format` | `lint.yml`, report only |
 | pyright | Types of `src/` and `tests/` | Yes | `lint.yml` |
-| pytest | The test suite with coverage, held to `fail_under` in `pyproject.toml` | Yes | `unit-tests.yml` |
+| import-linter | The core's boundary: `vy_agent.core` imports no channel SDK, transport or vendor client; the contract is under `[tool.importlinter]` in `pyproject.toml` | Yes | `lint.yml` |
+| pytest | The test suite with coverage, held to `fail_under` in `pyproject.toml` | Yes, without the repeated trials of the success criteria (the `trials` marker) | `unit-tests.yml`, with the trials; `platforms.yml` runs the dead-connection tests on Linux, macOS and Windows |
 | Trivy | Known vulnerabilities in what `uv.lock` installs, and misconfigurations | No | `scan.yml` |
 | Semgrep | Insecure code | No | `scan.yml` |
 
@@ -45,6 +46,7 @@ uv run pre-commit run --all-files   # every hook over the whole repo
 uv run ruff check . --fix           # lint, with safe fixes
 uv run ruff format .                # format
 uv run pyright                      # types; changes no file
+uv run lint-imports                 # the core's boundary
 uv run pytest --cov                 # tests with the coverage floor
 ```
 

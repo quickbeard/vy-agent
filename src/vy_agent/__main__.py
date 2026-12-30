@@ -1,0 +1,67 @@
+"""Vy's entry point: `vy-agent`, or `python -m vy_agent`.
+
+Subcommands:
+
+    vy-agent            run Vy (the same as `vy-agent run`)
+    vy-agent probe      ask the health listener of this container (spec 002, phase 5)
+    vy-agent manifest   fill the Teams app manifest from the settings (spec 002, phase 7)
+
+Until the delivery paths are built, `run` reads and checks the settings, says so in the log, and
+ends. A setting that is missing or invalid stops it with one line for each, which names the
+setting and its rule and never a value.
+"""
+
+import argparse
+import sys
+from collections.abc import Sequence
+
+from vy_agent.observability.logging import configure_logging, emit, install_exception_hooks
+from vy_agent.outbound.trust import forget_key_log
+from vy_agent.pod import new_pod_id
+from vy_agent.settings import SettingsError, load_settings
+
+REFUSED_TO_START = 2
+NOT_BUILT_YET = 3
+
+
+def run(env_file: str | None = ".env") -> int:
+    """Starts Vy. Returns the process's exit code."""
+    pod = new_pod_id()
+    forget_key_log()
+    # The log and the exception hooks come before the settings are read. The lines that read the
+    # settings are the lines that hold every secret, and an exception there that nothing handled
+    # would otherwise go to Python's own hook, message and all.
+    configure_logging(pod=pod)
+    install_exception_hooks()
+    try:
+        settings = load_settings(env_file)
+    except SettingsError as error:
+        for line in error.lines:
+            emit("refused_to_start", level="error", setting=line.partition(":")[0])
+            print(line, file=sys.stderr)  # noqa: T201 - what an operator reads first
+        return REFUSED_TO_START
+    configure_logging(level=settings.log_level, pod=pod)
+    emit("starting", role="starting")
+    # No delivery path exists yet: phase 3 of spec 002 adds the HTTPS path, phase 6 the socket's.
+    emit("stopped", role="starting")
+    return 0
+
+
+def main(argv: Sequence[str] | None = None, *, env_file: str | None = ".env") -> int:
+    parser = argparse.ArgumentParser(
+        prog="vy-agent", description="Vy, an assistant for Microsoft Teams."
+    )
+    commands = parser.add_subparsers(dest="command")
+    commands.add_parser("run", help="run Vy (the default)")
+    probe = commands.add_parser("probe", help="ask the health listener of this container")
+    probe.add_argument("question", choices=["live", "ready"])
+    commands.add_parser("manifest", help="fill the Teams app manifest from the settings")
+    arguments = parser.parse_args(argv)
+    if arguments.command in ("probe", "manifest"):
+        print(f"vy-agent {arguments.command}: not built yet", file=sys.stderr)  # noqa: T201 - a command's answer
+        return NOT_BUILT_YET
+    return run(env_file)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
