@@ -9,6 +9,7 @@ out, and CI runs them natively on Linux, macOS and Windows (scripts/ci/platforms
 
 import asyncio
 import socket
+import sys
 import time
 from typing import Any, cast
 
@@ -91,6 +92,11 @@ def test_the_reply_clients_sockets_have_keepalive_set() -> None:
     try:
         assert connection.getsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE) != 0
         assert connection.getblocking() is False
+        # The three times, read back from the socket on the platform the test runs on. macOS has
+        # the idle time under another name (research.md, fact 8).
+        idle = "TCP_KEEPALIVE" if sys.platform == "darwin" else "TCP_KEEPIDLE"
+        for name, value in ((idle, 20), ("TCP_KEEPINTVL", 10), ("TCP_KEEPCNT", 2)):
+            assert connection.getsockopt(socket.IPPROTO_TCP, getattr(socket, name)) == value, name
     finally:
         connection.close()
 
