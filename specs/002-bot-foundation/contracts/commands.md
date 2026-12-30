@@ -15,7 +15,13 @@ class Handling(Protocol):
 - A path builds an `Inbound` only from an activity it has authenticated (step 1 of FR-066): on the HTTPS path a request whose Bot Service token validated, on the socket path a frame from a connection Vy opened. In the local mode step 1 is skipped (FR-018).
 - `admit` runs steps 2 to 4. It is synchronous and does nothing slow. Its result decides the acknowledgement: an activity from another tenant is refused (HTTP 403, or the reply frame's 403), and every other activity is acknowledged, whatever becomes of it.
 - The path acknowledges, then starts `handle` as a tracked task. On the socket path an activity may wait between the two calls for its connection's ready frame (FR-053).
-- `handle` runs steps 5 to 9 and never raises: a failure is the outcome `failed`.
+- `handle` runs steps 5 to 9, with step 6a between the addressed check and the claim, and never raises: a failure is the outcome `failed`. At step 6a it asks one interface of the core whether the sender is one of the agent's users (FR-073):
+
+  ```python
+  class Users(Protocol):
+      # The investigator's answers from its list. The assistant's, and the local mode's, pass everyone.
+      def allows(self, sender_object_id: str | None) -> bool: ...
+  ```
 - An invoke is answered by the path with "not implemented" (the spec's assumptions), and counted by type.
 
 What a delivery path offers the composition root:
@@ -46,7 +52,7 @@ class Commands(Protocol):
 
 - A name is one word, a lower-case word of letters, digits and underscores that starts with a letter, at most 40, and a name of another form is an error at start: the log and the counts take a command's name in that form only ([logs-and-counts.md](logs-and-counts.md)). It is matched without regard to case against the first word after Vy's mention, or the first word of a one-on-one message. Nothing is guessed: a word that is not a registered name gets the fixed line that lists the names (FR-007).
 - Registration happens once, in the composition root, before Vy takes an activity. Registering a name twice is an error at start.
-- The handler is given a `Request` (who asked, where, the conversation's kind, the text after the command word, the activity's ID) and a `Replier`. It is not given the activity, the path, the mentions or the SDK.
+- The handler is given a `Request` (who asked, by the ID Teams gives and by the directory object ID where there is one, where, the conversation's kind, the text after the command word, the activity's ID) and a `Replier`. It is not given the activity, the path, the mentions or the SDK.
 - A handler that raises, or that outlives `VY_HANDLER_SECONDS`, ends in the outcome `failed`: the requester gets the fixed error, and the failure is recorded by the exception's type, never its text (FR-012).
 
 ```python

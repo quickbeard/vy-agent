@@ -38,6 +38,7 @@ Both answer a small JSON body of states. Example of `/readyz` on the socket path
 ```json
 {
   "ready": true,
+  "profile": "investigator",
   "delivery": "socket",
   "role": "holding",
   "regions": {"amer": "connected", "emea": "connected", "apac": "connected"},
@@ -50,6 +51,7 @@ Both answer a small JSON body of states. Example of `/readyz` on the socket path
 | Field | Values |
 |---|---|
 | `ready` | `true` or `false`; the same as the status code |
+| `profile` | `assistant` or `investigator` (FR-074) |
 | `delivery` | `http` or `socket` |
 | `role` | socket path: `starting`, `standing_by`, `connecting`, `holding`, `giving`, `quiet`, `closed`. HTTPS path: `starting`, `serving`, `stopping` |
 | `regions` | socket path: each region as `connected`, `connecting`, `refused` or `unreachable`; a region that is not required is marked so |

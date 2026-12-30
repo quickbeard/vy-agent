@@ -17,7 +17,7 @@ Nothing in the Technical Context is left as NEEDS CLARIFICATION. Fourteen facts 
 
 - **Decision**: the Teams adapter turns each Agents SDK `Activity` into `Inbound`, a frozen value of the core (see [data-model.md](data-model.md)). The core never sees an SDK object. The delivery interface (FR-002) has two calls, and both paths use both:
   - `admit(inbound) -> Admission`: steps 2 to 4 of FR-066 (own tenant, listed conversation, arrival log). It does no I/O but the log line and the count. Step 1 belongs to the path: a path builds an `Inbound` only from an activity it has authenticated.
-  - `handle(inbound, replier) -> Outcome`: steps 5 to 9 (message or qualifying update, addressed, claim, switch, route).
+  - `handle(inbound, replier) -> Outcome`: steps 5 to 9 (message or qualifying update, addressed, claim, switch, route), with step 6a, the check of the investigator's users, between the addressed check and the claim (R27).
 - The HTTPS path calls `admit` and then `handle` for each request. The socket path calls `admit` on each frame as it arrives, holds the activity if its connection is not ready (R14), then calls `handle`. That is the one place where the paths differ, and FR-066 asks for it.
 - **Rationale**: FR-066 fixes one order and says where a held activity waits, between steps 4 and 5. Splitting the order at that point gives each path the same two calls, so nothing after `admit` knows the path.
 - **Alternatives**: handing the SDK's `TurnContext` to the core (breaks principle III); one call for all nine steps (the socket path could not log an arrival before the hold).
@@ -175,6 +175,7 @@ The records and their atomic operations are in [contracts/shared-state.md](contr
 ## R19. Settings
 
 - **Decision**: one `Settings` class on `pydantic-settings`, prefix `VY_`, read once at start. Every setting, its default and its rule are in [contracts/settings.md](contracts/settings.md). A validation error is turned into one line for each setting, with the setting's name and the rule it broke and never a value. The local mode of FR-018 is not a setting: it is the state of having none of the three bot credentials, and Vy then refuses any listening address that is not loopback and refuses to start when it finds Kubernetes' service environment or its service account folder. With any credential set, all three are required. `production` with no credentials stops Vy, so a production bot is never in the local mode (FR-018).
+- The profile and the investigator's list of users are settings of the same class (R27). The refusal of the other profile's settings reads the environment and the settings file by name, since most of those settings are not this feature's and so are not fields of the class.
 - The prototype's unprefixed names in `.env.example` (`CLIENT_ID`, `TENANT_ID`, `CLIENT_SECRET`, `TEST_CONVERSATIONS`) are replaced by `VY_` names when the prototype is removed (R25).
 
 ## R20. The two diagnostic commands
@@ -190,6 +191,7 @@ The records and their atomic operations are in [contracts/shared-state.md](contr
 ## R22. The Teams app manifest
 
 - **Decision**: `teams/manifest.template.json` with named placeholders, two placeholder icons, and `vy-agent manifest`, a subcommand that fills the template from settings and writes the app package. A test fills it with made-up IDs and checks what Vy depends on: the two scopes, exactly the two resource-specific permissions, no other permission, no valid domain and no capability but the bot, the bot's ID equal to the client ID, and well-formed IDs (FR-033, FR-034). The manifest's schema version is the generally available one when the template is written, and the template names it. Microsoft's schema file is not copied into the repository, since its licence is not stated; the deployment's upload validates the package against it, and the walking skeleton is that upload.
+- The template is filled for one profile: the app's name, and that profile's list of resource-specific permissions, which is data beside the template and not text inside it. Both lists are the same two permissions in this feature. A later spec adds one to the assistant's list alone (PLAN.md §1), and the test of the manifest then holds each profile to its own list.
 - Meeting chats: `Inbound` has a place for the conversation's kind, and the Teams adapter records, by name only, which fields an activity from a meeting chat carries. The rule is fixed from the walking skeleton's record (FR-034, FR-062).
 
 ## R23. Tests
@@ -245,6 +247,13 @@ Constitution principle VII asks that each be named and justified.
 | `lupa`, through `fakeredis[lua]` | development | Redis's stand-in runs the store's scripts only with it (R9, R15) |
 
 `openai` and `tiktoken` stay in `pyproject.toml` for spec 003 and are not imported by this feature.
+
+## R27. The two agents: the profile, and the investigator's users
+
+- **Decision**: `VY_PROFILE` says which agent a process is, `assistant` by default. The profile is on every log line and in both health answers. The investigator's users are a setting, `VY_AGENT_ALLOWED_USERS`: directory object IDs, kept in memory as a set in lower case. The check is one step of `handle`, 6a, after the addressed check and before the claim. The core asks an interface, `Users`, and knows nothing of profiles or settings; `guards/users.py` implements it from the list, and for the assistant and the local mode passes everyone. A sender that fails gets nothing, and the count `dropped` with the reason `not_a_user` is its only trace. The Teams adapter puts the sender's directory object ID on `Inbound` and, for a handler that must check again, on `Request`; it is never logged.
+- **Rationale**: PLAN.md §1 decides the two agents and where the check sits. After the addressed check the count is of one thing, a person off the list who addressed the agent; before it, it would count every ordinary message of every member, and a message would be dropped before the arrival log of step 4 could show that it came. A set lookup costs no call and can't fail, which a check on every addressed message needs. Silence, and not a line, because Teams already keeps such a person from using the app, so a line would only tell someone the agent is there. The directory object ID is the one ID a deployment can write ahead of a person's first message.
+- **Alternatives**: a check in `admit`, with the tenant's (the count means nothing, and the staging test of Teams' own control could not fail); a designated team read through Graph (a call on every addressed message, and PLAN.md §1 decided for a setting); a reply to a person who is not a user; numbering the step 7 and moving the three after it (the steps' numbers are cited across the spec, the contracts, the tasks and the code of phases 1 and 2, and a missed one would be a wrong rule, so the step is 6a).
+- The local mode skips the step, as it skips the tenant check. The constitution's rule for local development names authentication and the tenant check; the amendment that comes before spec 009 should name this check beside them.
 
 ## To confirm in implementation
 

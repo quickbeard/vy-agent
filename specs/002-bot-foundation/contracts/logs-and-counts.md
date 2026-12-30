@@ -9,14 +9,14 @@ A line may carry only these fields. A field outside the list fails the tests and
 Every field has a form as well, and a value that has not its field's form is treated as a field outside the list: a listed field handed the wrong variable must not carry what a person typed. No form has room for white space, so none holds a sentence.
 
 - An ID is printable characters with no white space, at most 256.
-- A name from a fixed set, such as an outcome, a state, a role, a region or a command's name, is a lower-case word of letters, digits and underscores, at most 40.
+- A name from a fixed set, such as an outcome, a state, a role, a region, a profile or a command's name, is a lower-case word of letters, digits and underscores, at most 40.
 - An activity's type is letters, digits, dots, hyphens, underscores and slashes, at most 60. A setting is its `VY_` name.
 - A time, a duration, a count or a code is a number, and `forced` and `has_mentions` are true or false.
 
 | Field | Meaning |
 |---|---|
 | `at`, `level`, `event` | when, how serious, and which event |
-| `pod` | the pod's ID |
+| `pod`, `profile` | the pod's ID, and which agent the pod runs as, `assistant` or `investigator`; both are on every line (FR-074) |
 | `activity`, `conversation`, `requester` | opaque IDs |
 | `type` | an activity's type, as Teams names it |
 | `outcome` | an outcome of [data-model.md](../data-model.md) |
@@ -65,7 +65,7 @@ Each is a number since the pod started, by the labels shown. No label is an ID. 
 | Count | Labels | Requirement |
 |---|---|---|
 | `activities` | type, admission | FR-011, FR-014 |
-| `dropped` | reason (`unaddressed`, `unlisted`, `other_tenant`, `no_id`, `not_a_message`, `edit`), type | FR-005 |
+| `dropped` | reason (`unaddressed`, `unlisted`, `other_tenant`, `no_id`, `not_a_message`, `edit`, `not_a_user`), type | FR-005, FR-073 |
 | `requests` | outcome, command | FR-028 |
 | `fixed_lines_not_sent` | bound (`at_one_time`, `for_a_conversation`), kind | FR-071 |
 | `duplicates` | | FR-009, FR-058 |
@@ -83,6 +83,8 @@ Each is a number since the pod started, by the labels shown. No label is an ID. 
 | `one_pod_short_seconds` | | FR-058 |
 | `standby_connected_alone` | reason (`lost_pod`, `untaken_stop`, `failed_takeover`, `wait_ended`, `store_unavailable`) | FR-058 |
 | `handler_failures` | error type | FR-012 |
+
+`dropped` with the reason `not_a_user` is the investigator's alone: a message addressed to it by a person who is not one of its users. It carries no ID, and no log line is written for such a message. Anything above zero means that the two lists a deployment keeps disagree, or that Teams let through what it should not (FR-073).
 
 ## The canary
 

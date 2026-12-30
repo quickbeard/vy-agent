@@ -1,6 +1,6 @@
 # Contract: settings
 
-Every setting is a `VY_*` environment variable, read once at start by one `Settings` class and validated there (FR-023). A missing or invalid one stops Vy with a line that names the setting and the rule, and never a value. Each is in `.env.example` with the default below. No setting switches off authentication, the tenant check, the host list, certificate verification or the allowed-conversations guard (FR-024).
+Every setting is a `VY_*` environment variable, read once at start by one `Settings` class and validated there (FR-023). A missing or invalid one stops Vy with a line that names the setting and the rule, and never a value. Each is in `.env.example` with the default below. No setting switches off authentication, the tenant check, the host list, certificate verification, the allowed-conversations guard or the check of the investigator's users (FR-024). A setting left empty is not set.
 
 A list is comma separated. A duration is in seconds.
 
@@ -10,12 +10,25 @@ A list is comma separated. A duration is in seconds.
 |---|---|---|
 | `VY_ENVIRONMENT` | `development` | `development`, `staging` or `production`; anything else stops Vy (FR-015) |
 | `VY_DELIVERY` | `http` | `http` or `socket`; anything else stops Vy (FR-001) |
+| `VY_PROFILE` | `assistant` | `assistant` or `investigator`; anything else stops Vy (FR-072) |
 | `VY_CLIENT_ID` | empty | the bot's application ID, a GUID, read in lower case. All three credentials, or none |
 | `VY_TENANT_ID` | empty | Vy's own tenant, by its ID, a GUID, read in lower case. A domain name is refused: the sign-in service would take it, and the tenant check, which compares IDs, would then refuse every activity |
 | `VY_CLIENT_SECRET` | empty | secret; never shown. Read at start only: a new one takes a restart |
 | `VY_ALLOWED_CONVERSATIONS` | empty | whole conversation IDs, matched exactly; no wildcard. Unless the environment is `production`, an empty list stops Vy. In `production` a list that is not empty stops Vy (FR-016). Ignored in the local mode |
+| `VY_AGENT_ALLOWED_USERS` | empty | the investigator's alone: the directory object IDs of the people it answers, each a GUID, read in lower case. Never the ID Teams gives a bot for a person. With credentials, an empty list or an entry of another form stops the investigator; set on the assistant, it stops Vy (FR-072, FR-073). Ignored in the local mode |
 
-**The local mode** (FR-018) is having none of the three credentials. Vy then accepts unauthenticated activities and skips the tenant check and the allowed-conversations guard. It refuses to start in that mode when `VY_DELIVERY` is `socket`, when a listening address is not loopback, or when it finds itself in a cluster. `production` is never the local mode: with no credentials it stops Vy, so the rule about the list in `production` and the local mode's ignoring of the list never meet.
+**The local mode** (FR-018) is having none of the three credentials. Vy then accepts unauthenticated activities and skips the tenant check, the allowed-conversations guard and the check of the investigator's users. It refuses to start in that mode when `VY_DELIVERY` is `socket`, when a listening address is not loopback, or when it finds itself in a cluster. `production` is never the local mode: with no credentials it stops Vy, so the rule about the list in `production` and the local mode's ignoring of the list never meet.
+
+**The other profile's settings** (FR-072). Vy refuses to start, naming the setting, when one of these is set:
+
+| As | A setting that stops Vy | Whose it is |
+|---|---|---|
+| the assistant | `VY_AGENT_ALLOWED_USERS` | the investigator's, above |
+| the assistant | `VY_ASSISTANT_APP_ID` | the investigator's: Vy's application ID, from the spec that drops the other agent's posts (PLAN.md §7) |
+| the assistant | any setting whose name begins with `VY_CASE_` | the investigator's: the case system's, from the case-lookup spec |
+| the investigator | `VY_INVESTIGATOR_APP_ID` | the assistant's: Agent Vy's application ID, from the same later spec |
+
+The names that later specs define are known here only to be refused. The refusal reads the environment and the settings file, since a setting this feature does not otherwise read is not a field of `Settings`.
 
 ## Listening
 

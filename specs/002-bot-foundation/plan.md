@@ -4,7 +4,7 @@
 
 **Input**: Feature specification from `/specs/002-bot-foundation/spec.md`
 
-**Note**: This file is filled in by the `/speckit-plan` command. Its decisions are in [research.md](research.md), cited as R1 to R26.
+**Note**: This file is filled in by the `/speckit-plan` command. Its decisions are in [research.md](research.md), cited as R1 to R27.
 
 ## Summary
 
@@ -36,13 +36,15 @@ The approach, in five points:
 
 **Constraints**: no inbound access on the socket path; at most four connections a region, and three pods until four are shown safe (FR-056); a store call is limited to 0.5 s; a stop fits the pod's grace period; no content in logs, counts or shared state; nothing listens beyond loopback in the local mode
 
-**Scale/Scope**: two or three pods; every message of every conversation Vy is installed in arrives, and few are addressed to it; 71 functional requirements, 16 success criteria, 6 user stories; this feature has two commands, both diagnostic
+**Scale/Scope**: two or three pods; every message of every conversation Vy is installed in arrives, and few are addressed to it; 75 functional requirements, 17 success criteria, 6 user stories; this feature has two commands, both diagnostic
 
 ## Constitution Check
 
 *GATE: Must pass before Phase 0 research. Re-check after Phase 1 design.*
 
 Checked against constitution 1.3.0, before research and again after the design. No content rule is touched, and nothing needs an amendment.
+
+Checked again on 30 December 2026, for the two agents' change (R27). The profile, the list of the investigator's users and its check read no content, store nothing, add no permission and send no credential anywhere new, so principles I, IV and VI hold as the table says, and the check is one more guard under principle I. Nothing needs an amendment for this feature. The amendment that PLAN.md §1 names is for case data and comes before spec 009; R27 notes one sentence it should carry for the local mode.
 
 | Principle | Status | How |
 |---|---|---|
@@ -68,7 +70,7 @@ specs/002-bot-foundation/
 ├── checklists/
 │   └── requirements.md
 ├── plan.md              # this file
-├── research.md          # decisions R1 to R26, and what is still to confirm
+├── research.md          # decisions R1 to R27, and what is still to confirm
 ├── data-model.md        # what Vy holds in memory and shares between pods
 ├── quickstart.md        # how to validate the feature, from a clone to staging
 ├── contracts/
@@ -127,7 +129,8 @@ src/vy_agent/
 │   └── keys.py              # the keys' prefix, the bot's digest as a hash tag, a claim's digest
 ├── guards/
 │   ├── decline.py           # the switch's file and its states (R11)
-│   └── local_mode.py        # no credentials, loopback only, not in a cluster (FR-018)
+│   ├── local_mode.py        # no credentials, loopback only, not in a cluster (FR-018)
+│   └── users.py             # the investigator's users, and the assistant's pass for everyone (FR-073, R27)
 ├── health.py                # /livez, /readyz and the probe subcommand (R16)
 ├── observability/
 │   ├── logging.py           # structlog with the field list (R18)

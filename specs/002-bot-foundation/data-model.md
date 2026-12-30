@@ -18,6 +18,7 @@ Vy's own picture of one activity, built by the Teams adapter from the SDK's `Act
 | `conversation_kind` | `one_on_one`, `group_chat` or `meeting_chat` | `meeting_chat` is not produced until the rule of FR-034 is fixed |
 | `tenant_id` | the tenant the activity names | compared with Vy's own at step 2 |
 | `sender_id` | the sender's ID | an opaque ID; never a name |
+| `sender_object_id` | the sender's directory object ID, in lower case | what the investigator's list of users holds (FR-073). Missing for an app, and for a person whose activity carries none. Never logged, counted or stored |
 | `sender_kind` | `person` or `app` | `app` covers bots, Vy included (FR-067). The adapter's rule: a `person` carries a directory object ID and is not marked as a bot; anything else is an `app`. A message that an automation posts with a person's account carries that person's ID. Confirmed or changed from the walking skeleton's record of a message posted by another app |
 | `recipient_id` | Vy's own ID in this conversation | what a mention must name (FR-004) |
 | `mentioned_ids` | the IDs named by the activity's mention entities | text is never searched for a mention |
@@ -37,13 +38,14 @@ The result of `admit` (steps 2 to 4): `admitted`, `other_tenant`, `no_tenant` or
 
 ### Outcome
 
-The result of `handle` (steps 5 to 9), which is also the outcome of FR-028's trace:
+The result of `handle` (steps 5 to 9, with step 6a), which is also the outcome of FR-028's trace:
 
 | Outcome | Step | What the requester sees |
 |---|---|---|
 | `not_a_message` | 5 | nothing |
 | `edit` | 5 | nothing |
 | `unaddressed` | 6 | nothing |
+| `not_a_user` | 6a | nothing (FR-073) |
 | `no_id` | 7 | nothing |
 | `duplicate` | 7 | nothing |
 | `declined` | 8 | the decline notice |
@@ -63,6 +65,7 @@ What a handler is given (FR-008). See [contracts/commands.md](contracts/commands
 |---|---|
 | `activity_id` | for tracing |
 | `requester_id` | who asked |
+| `requester_object_id` | the requester's directory object ID, where the activity carried one: `Inbound.sender_object_id`. For a handler that must check who asked a second time; never logged |
 | `conversation_id`, `conversation_kind` | where |
 | `text` | the text after the command word, unparsed |
 
@@ -122,6 +125,10 @@ A pod that is told to stop while standing by or connecting gives nothing: it rem
 ## Settings
 
 Read once at start and validated (FR-023). The full list is [contracts/settings.md](contracts/settings.md). Two things are derived and are not settings: the local mode (no bot credentials, R19), and whether the arrival log exists (any environment but `production`).
+
+### The profile, and the investigator's users
+
+The profile is `assistant` or `investigator` (FR-072), and is on every log line and in both health answers (FR-074). The investigator's users are held in each pod's memory as a set of directory object IDs in lower case, read from `VY_AGENT_ALLOWED_USERS` at start (FR-073). The assistant has no such set. Nothing of either is shared between pods.
 
 ### The decline switch's state
 

@@ -86,7 +86,23 @@ References: `FR-` and `SC-` are the spec's; `R` is a decision of `research.md`; 
 - [x] CHK048 - Are Vy's fixed lines bounded in number and in rate for a conversation, as its handlers are? [Gap, Spec FR-071] → Spec FR-071; R3
 - [x] CHK049 - Does the canary reach the fields of an activity other than its text, and activity types other than a message? [Coverage, Spec FR-029] → Spec FR-029
 
+## Added with the two agents (30 Dec 2026)
+
+- [ ] CHK050 - Is the profile's default the one that holds no access to case data, and is a value Vy doesn't know specified to stop it? [Completeness, Spec FR-072]
+- [ ] CHK051 - Are the settings each profile refuses named exhaustively, the ones named by a prefix included, and is "set" defined for a setting left empty? [Clarity, Spec FR-072, contracts/settings.md]
+- [ ] CHK052 - Is the ID that the investigator's list holds defined precisely enough to rule out the ID Teams gives each bot for a person, and is an entry of another form specified to stop Vy? [Clarity, Spec FR-073]
+- [ ] CHK053 - Is the place of the user check stated against the addressed check, the claim and the decline switch, and is each trace of a refused message (a reply, a notice, a claim, a shared record, a log line, a count) specified? [Completeness, Spec FR-066, FR-073]
+- [ ] CHK054 - Are a sender with no directory object ID and a sender that is an app each addressed? [Edge Case, Spec FR-067, FR-073]
+- [ ] CHK055 - Is the check's absence in the local mode specified, and is it consistent with what FR-018 and the constitution let that mode skip? [Consistency, Spec FR-018, FR-073, R27]
+- [ ] CHK056 - Does the list of what no setting may switch off include the check of the investigator's users? [Consistency, Spec FR-024]
+- [ ] CHK057 - Is the canary required to cover a message from a sender who is not one of the investigator's users? [Coverage, Spec FR-029]
+- [ ] CHK058 - Can "the count is of one thing" be verified: is it specified that an unaddressed message from such a sender does not raise it? [Measurability, Spec FR-073, SC-017]
+- [ ] CHK059 - Is the sender's directory object ID kept out of logs, counts and shared state by requirement? [Consistency, Spec FR-028, data-model.md]
+- [ ] CHK060 - Are the three facts of the staging run specified as types, field names and counts with no content, and is the condition stated that keeps the third test from passing by Vy's own check? [Clarity, Spec FR-075]
+
 ## Notes
+
+- CHK050 to CHK060 were added on 2026-12-30 with the two agents' change (PLAN.md §1), and are not yet reviewed. `/speckit-implement` stops on an open item, so they are reviewed before Phase 3.
 
 - Reviewed on 2026-12-29, with the spec and the design open, and ticked at the maintainer's decision. After each item, following the arrow, is what satisfies it: a requirement of the spec, a decision of `research.md` or a contract. "As written" marks the eight that needed no change. Where a tick rests on a fact that has not been run, it says which; the fact's own task confirms it, and the item is opened again if the fact fails.
 - A review of this checklist on the same day could not confirm six ticks: CHK001, CHK002, CHK004, CHK014, CHK015 and CHK031. Five were fixed in the spec and the design, and CHK014 now says that its answer is in the design by intent. The same review added CHK045 to CHK049.
