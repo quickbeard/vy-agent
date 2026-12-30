@@ -1,0 +1,11 @@
+# Paths Semgrep leaves out, each with its reason.
+
+# Microsoft's socket-mode transport, copied unchanged (spec 002, FR-042). A finding there is
+# Microsoft's to fix, and a suppression would change the copy. Semgrep is run over it once
+# when it is copied, and its findings are kept with that change's review.
+src/vy_agent/delivery/socket/transport/
+
+# What Semgrep leaves out by default, kept here because this file replaces its defaults.
+.git/
+.venv/
+node_modules/

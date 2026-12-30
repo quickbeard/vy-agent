@@ -6,6 +6,13 @@ Vy writes one JSON line for each event to standard output, and keeps counts in t
 
 A line may carry only these fields. A field outside the list fails the tests and is dropped at run time.
 
+Every field has a form as well, and a value that has not its field's form is treated as a field outside the list: a listed field handed the wrong variable must not carry what a person typed. No form has room for white space, so none holds a sentence.
+
+- An ID is printable characters with no white space, at most 256.
+- A name from a fixed set, such as an outcome, a state, a role, a region or a command's name, is a lower-case word of letters, digits and underscores, at most 40.
+- An activity's type is letters, digits, dots, hyphens, underscores and slashes, at most 60. A setting is its `VY_` name.
+- A time, a duration, a count or a code is a number, and `forced` and `has_mentions` are true or false.
+
 | Field | Meaning |
 |---|---|
 | `at`, `level`, `event` | when, how serious, and which event |
@@ -22,6 +29,9 @@ A line may carry only these fields. A field outside the list fails the tests and
 | `state` | the switch's, the store's or the sign-in's state |
 | `count`, `frames`, `longest_s`, `seconds` | numbers |
 | `fields`, `has_mentions` | for a `messageUpdate` outside production: the names of the fields it carries, and whether it has mention entities (FR-062) |
+| `logger`, `where` | in a line for a library's error or for an exception nothing handled: the library's logger name, and the module and line the exception was raised at. Never a message |
+| `counts` | in a `counts` line: each count by its name and labels, with its number |
+| `withheld` | at run time, the names of the fields this line lost because they were outside the list or their values had not their form, so that a line without its conversation is not a puzzle. Names only, never a value |
 
 ## Events
 
@@ -43,12 +53,14 @@ A line may carry only these fields. A field outside the list fails the tests and
 | `held`, `released`, `held_lost` | socket path: an activity held for a ready frame, by ID (FR-053) | all |
 | `standby`, `handover`, `stop_ended` | socket path: standing by, each step of a handover, and how a stop ended (FR-058) | all |
 | `counts` | the counts below, at an interval and at stop | all |
+| `library_error` | an error a library logged: its logger's name, the exception's type and the place it was raised, and nothing of its message. What a library logs below an error is not written (R18) | all |
+| `unhandled` | an exception nothing handled: its type and the place it was raised (R18) | all |
 
 A message that is not addressed to Vy has no line in `production`, and outside it only its `arrived` line (FR-005).
 
 ## Counts
 
-Each is a number since the pod started, by the labels shown. No label is an ID.
+Each is a number since the pod started, by the labels shown. No label is an ID. A label whose values are listed here, or in [data-model.md](../data-model.md) for an admission and an outcome, takes those and no other; anything else is refused, which fails a test and is not counted at run time. Every other label has a form that an ID does not fit, since Teams' IDs carry a colon, a hyphen or an upper-case letter, or are all digits: an activity's type is letters; a command, a cause, a region, a kind and an operation are each a lower-case word of letters, digits and underscores; an error is an exception's type; a status is three digits or a lower-case word. A value without its label's form fails a test and is counted as `other` at run time, since an activity's type comes off the wire. Such a label takes at most 50 different values in a pod's life, and any further value is counted as `other`, so the table can't grow without end. In a `counts` line a count is written as its name and its labels, such as `dropped{reason=unaddressed,type=message}`.
 
 | Count | Labels | Requirement |
 |---|---|---|
@@ -60,14 +72,14 @@ Each is a number since the pod started, by the labels shown. No label is an ID.
 | `rejected` | reason (`no_token`, `bad_token`, `wrong_issuer`, `no_reply_address`, `address_mismatch`, `too_large`, `not_an_activity`) | FR-013, FR-068 |
 | `refused_calls` | | FR-019 |
 | `store_fallbacks` | operation | FR-010 |
-| `updates` | `as_message`, `edit`, `would_qualify_store_down` | FR-054, FR-058 |
-| `held` | `released`, `over_limit`, `past_deadline`, `lost` | FR-053, FR-058 |
+| `updates` | kind (`as_message`, `edit`, `would_qualify_store_down`) | FR-054, FR-058 |
+| `held` | result (`released`, `over_limit`, `past_deadline`, `lost`) | FR-053, FR-058 |
 | `discarded_at_close` | | R13 |
-| `connections_lost` | cause, region, in a stop or not | FR-057, FR-058 |
-| `connections_refused` | region, kind (`first`, `renewal`, `takeover`) | FR-056 |
+| `connections_lost` | cause, region, in_stop (`yes`, `no`) | FR-057, FR-058 |
+| `connections_refused` | region, kind (`first`, `renewal`, `takeover`), status | FR-056 |
 | `renewals_refused_while_giving` | | FR-050 |
 | `renewal_waits_expired` | | R15 |
-| `stops` | `taken_over`, `no_taker`, `failed`, `forced` | FR-058 |
+| `stops` | result (`taken_over`, `no_taker`, `failed`, `forced`) | FR-058 |
 | `one_pod_short_seconds` | | FR-058 |
 | `standby_connected_alone` | reason (`lost_pod`, `untaken_stop`, `failed_takeover`, `wait_ended`, `store_unavailable`) | FR-058 |
 | `handler_failures` | error type | FR-012 |

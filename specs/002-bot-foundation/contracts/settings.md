@@ -10,8 +10,8 @@ A list is comma separated. A duration is in seconds.
 |---|---|---|
 | `VY_ENVIRONMENT` | `development` | `development`, `staging` or `production`; anything else stops Vy (FR-015) |
 | `VY_DELIVERY` | `http` | `http` or `socket`; anything else stops Vy (FR-001) |
-| `VY_CLIENT_ID` | empty | the bot's application ID. All three credentials, or none |
-| `VY_TENANT_ID` | empty | Vy's own tenant |
+| `VY_CLIENT_ID` | empty | the bot's application ID, a GUID, read in lower case. All three credentials, or none |
+| `VY_TENANT_ID` | empty | Vy's own tenant, by its ID, a GUID, read in lower case. A domain name is refused: the sign-in service would take it, and the tenant check, which compares IDs, would then refuse every activity |
 | `VY_CLIENT_SECRET` | empty | secret; never shown. Read at start only: a new one takes a restart |
 | `VY_ALLOWED_CONVERSATIONS` | empty | whole conversation IDs, matched exactly; no wildcard. Unless the environment is `production`, an empty list stops Vy. In `production` a list that is not empty stops Vy (FR-016). Ignored in the local mode |
 
@@ -44,7 +44,7 @@ A list is comma separated. A duration is in seconds.
 
 | Setting | Default | Rule |
 |---|---|---|
-| `VY_STATE_URL` | empty | a Redis URL. `rediss://` with credentials, except to a loopback host, and with no query string, which could carry options that override Vy's (FR-024). Empty is allowed in `development` only, and means a store inside the process |
+| `VY_STATE_URL` | empty | a Redis URL. `rediss://` with credentials, except to a loopback host, and with no query string, which could carry options that override Vy's (FR-024). Its path is empty or a database's number. Empty is allowed in `development` only, and means a store inside the process |
 | `VY_STATE_CA_FILE` | empty | the authority the store's certificate and host name are verified against; empty means the bundled list. Verification is never off outside loopback |
 | `VY_STATE_PREFIX` | `vy` | the start of every key, before a digest of the bot's client ID written as a hash tag |
 | `VY_DEDUP_TTL_SECONDS` | `600` | at least 60, and at least ten times the next setting (FR-009) |

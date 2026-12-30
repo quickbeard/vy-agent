@@ -30,13 +30,13 @@ Single project in the src layout: `src/vy_agent/`, `tests/`, `scripts/`, `teams/
 
 **Purpose**: the package layout, the dependencies and the checks every later phase runs under
 
-- [ ] T001 Create the package layout of plan.md under `src/vy_agent/` (`core/`, `teams/`, `delivery/http/`, `delivery/socket/`, `outbound/`, `state/`, `guards/`, `observability/`, `commands/`) and the matching folders under `tests/`, each with an `__init__.py`; keep `src/vy_agent/__init__.py` free of imports (R1, R17)
-- [ ] T002 Declare the dependencies of R26 in `pyproject.toml` (`websockets`, `httpx2`, `msal`, `requests`, `aiohttp`, `certifi`, `uvicorn`, `pyjwt[crypto]`; `import-linter` and `fakeredis[lua]`, which runs the store's scripts, for development) and update `uv.lock`
-- [ ] T003 Add the import-linter contract for `vy_agent.core` under `[tool.importlinter]` in `pyproject.toml`, the script `scripts/ci/imports.sh`, and a local hook in `.pre-commit-config.yaml` (FR-032, R1)
-- [ ] T004 Add the pytest marker `trials` in `pyproject.toml`, leave it out of the commit hook's run in `.pre-commit-config.yaml`, and run it in `scripts/ci/pytest.sh` (R23)
-- [ ] T005 Leave `src/vy_agent/delivery/socket/transport/` out of Ruff, pyright and coverage in `pyproject.toml` and out of Semgrep in `.semgrepignore`, each with its reason beside it (FR-042, plan.md "Complexity Tracking")
-- [ ] T006 [P] Rewrite `.env.example` with every setting of contracts/settings.md and its default, keeping the LLM settings of spec 003 (FR-023)
-- [ ] T007 Create the entry point `src/vy_agent/__main__.py` with `main()` and its subcommands' skeleton, point `[project.scripts]` at it in `pyproject.toml`, and replace the placeholder and its test in `tests/test_smoke.py` (R17)
+- [X] T001 Create the package layout of plan.md under `src/vy_agent/` (`core/`, `teams/`, `delivery/http/`, `delivery/socket/`, `outbound/`, `state/`, `guards/`, `observability/`, `commands/`) and the matching folders under `tests/`, each with an `__init__.py`; keep `src/vy_agent/__init__.py` free of imports (R1, R17)
+- [X] T002 Declare the dependencies of R26 in `pyproject.toml` (`websockets`, `httpx2`, `msal`, `requests`, `aiohttp`, `certifi`, `uvicorn`, `pyjwt[crypto]`; `import-linter` and `fakeredis[lua]`, which runs the store's scripts, for development) and update `uv.lock`
+- [X] T003 Add the import-linter contract for `vy_agent.core` under `[tool.importlinter]` in `pyproject.toml`, the script `scripts/ci/imports.sh`, and a local hook in `.pre-commit-config.yaml` (FR-032, R1)
+- [X] T004 Add the pytest marker `trials` in `pyproject.toml`, leave it out of the commit hook's run in `.pre-commit-config.yaml`, and run it in `scripts/ci/pytest.sh` (R23)
+- [X] T005 Leave `src/vy_agent/delivery/socket/transport/` out of Ruff, pyright and coverage in `pyproject.toml` and out of Semgrep in `.semgrepignore`, each with its reason beside it (FR-042, plan.md "Complexity Tracking")
+- [X] T006 [P] Rewrite `.env.example` with every setting of contracts/settings.md and its default, keeping the LLM settings of spec 003 (FR-023)
+- [X] T007 Create the entry point `src/vy_agent/__main__.py` with `main()` and its subcommands' skeleton, point `[project.scripts]` at it in `pyproject.toml`, and replace the placeholder and its test in `tests/test_smoke.py` (R17)
 
 ---
 
@@ -46,24 +46,24 @@ Single project in the src layout: `src/vy_agent/`, `tests/`, `scripts/`, `teams/
 
 **⚠️ CRITICAL**: no user story work starts until this phase is complete
 
-- [ ] T008 [P] Write the tests of every rule of contracts/settings.md in `tests/test_settings.py`: the environment's and the delivery's values, all three credentials or none, the local mode's refusals, `production` with a list and with no credentials, the list's form, the claim's life against the update window, the grace period's default for each delivery path and its being required in socket mode outside `development`, the store's address with and without a query string, and an error that names the setting and never a value (FR-015, FR-016, FR-018, FR-023, FR-024, R19)
-- [ ] T009 Implement `Settings` and the formatting of its errors in `src/vy_agent/settings.py` (FR-023, R19)
-- [ ] T010 [P] Write the tests of the log's field list and of the silencing of libraries' messages, the copied transport's loggers included, in `tests/observability/test_logging.py` (FR-028, R18)
-- [ ] T011 Implement `src/vy_agent/observability/logging.py`: one JSON line for each event, only the fields of contracts/logs-and-counts.md, libraries' messages replaced by the logger's name and the exception's type, an unhandled exception written as its type and place (FR-028, R18)
-- [ ] T012 [P] Write the tests of the counts' registry in `tests/observability/test_counts.py` and implement `src/vy_agent/observability/counts.py`, with the counts and labels of contracts/logs-and-counts.md and a `counts` line at an interval and at stop (R18)
-- [ ] T013 [P] Define `Inbound`, `Admission`, `Outcome` and `Request` in `src/vy_agent/core/inbound.py` as data-model.md gives them, citing `Inbound.kind`, `Inbound.conversation_kind`, `Inbound.sender_kind`, `Inbound.created_at`, `Admission` and `Outcome` (R2)
-- [ ] T014 [P] Define the core's interfaces `StateStore`, `DeclineSwitch`, `Counts`, `ArrivalLog`, `Replier`, `Handling`, `Delivery` and `Commands` in `src/vy_agent/core/ports.py` (contracts/commands.md, contracts/shared-state.md)
-- [ ] T015 Write the contract tests of `StateStore.claim` in `tests/state/test_store_contract.py`, run against Redis's stand-in, against the store inside the process, and against a real Redis when `VY_TEST_REDIS_URL` names one: one claim wins, two at the same instant, expiry, and one ID from two conversations is two activities (FR-009, SC-004, R10)
-- [ ] T016 [P] Implement the store inside the process in `src/vy_agent/state/local_store.py`, bounded by count and by the claim's life (FR-010, R9)
-- [ ] T017 Implement `src/vy_agent/state/redis_store.py`: the connection built from the address's parts with the certificate and the host name verified, `VY_STATE_CA_FILE`, the key's prefix and hash-tag digest, the 0.5 s limit, and `claim` on the digest of the two IDs (FR-009, FR-024, R9, R10, contracts/shared-state.md)
-- [ ] T018 [P] Write the tests of the TLS context and of the binding of clients to hosts in `tests/outbound/test_trust.py` and `tests/outbound/test_hosts.py`: only the bundled authorities, the environment's trust and proxy settings ignored, an HTTP redirect never followed, a call outside a client's hosts refused before it is sent and named once an hour, each token only to its own host, the bot token never to a SignalR host (FR-019, FR-020, SC-016, R6, R7)
-- [ ] T019 Implement `src/vy_agent/outbound/trust.py`: one TLS context from the bundled authorities, and the check at start that stops Vy for a certificate that does not verify and reports a host it can't reach (FR-020, R7)
-- [ ] T020 Implement `src/vy_agent/outbound/hosts.py`: each client's hosts and token, the parse of a reply address, and the refusal of a call outside the set (FR-019, R6)
-- [ ] T021 [P] Write the tests of sign-in in `tests/outbound/test_sign_in.py`: the first token fetched in a worker thread with a time limit, every later fetch the same way, renewal ahead of expiry, the environment's trust settings ignored (FR-021, FR-044, R5)
-- [ ] T022 Implement `src/vy_agent/outbound/sign_in.py`: the MSAL client on a session of Vy's own, and the Agents SDK's connection and token-provider protocols on top of it (FR-044, R5)
-- [ ] T023 Confirm fact 4, then implement the client factory for the SDK's adapter in `src/vy_agent/outbound/reply.py` on one shared connector, with a test in `tests/outbound/test_reply.py` that two turns use one connection to the reply host (FR-021, R6)
-- [ ] T024 Confirm fact 8, then write the stand-in that stops passing bytes without closing in `tests/standins/silent_proxy.py` and the test of a dead idle connection for each outbound client in `tests/outbound/test_dead_connection.py` (FR-021, SC-009, R23)
-- [ ] T025 Add `scripts/ci/platforms.sh` and the CI workflow `platforms.yml`, which run T024's test natively on Linux, macOS and Windows; the workflow's actions are pinned by commit, and anything it downloads is checked against its release checksum (constitution, Technology Constraints) (FR-021, SC-009)
+- [X] T008 [P] Write the tests of every rule of contracts/settings.md in `tests/test_settings.py`: the environment's and the delivery's values, all three credentials or none, the local mode's refusals, `production` with a list and with no credentials, the list's form, the claim's life against the update window, the grace period's default for each delivery path and its being required in socket mode outside `development`, the store's address with and without a query string, and an error that names the setting and never a value (FR-015, FR-016, FR-018, FR-023, FR-024, R19)
+- [X] T009 Implement `Settings` and the formatting of its errors in `src/vy_agent/settings.py` (FR-023, R19)
+- [X] T010 [P] Write the tests of the log's field list and of the silencing of libraries' messages, the copied transport's loggers included, in `tests/observability/test_logging.py` (FR-028, R18)
+- [X] T011 Implement `src/vy_agent/observability/logging.py`: one JSON line for each event, only the fields of contracts/logs-and-counts.md, libraries' messages replaced by the logger's name and the exception's type, an unhandled exception written as its type and place (FR-028, R18)
+- [X] T012 [P] Write the tests of the counts' registry in `tests/observability/test_counts.py` and implement `src/vy_agent/observability/counts.py`, with the counts and labels of contracts/logs-and-counts.md and a `counts` line at an interval and at stop (R18)
+- [X] T013 [P] Define `Inbound`, `Admission`, `Outcome` and `Request` in `src/vy_agent/core/inbound.py` as data-model.md gives them, citing `Inbound.kind`, `Inbound.conversation_kind`, `Inbound.sender_kind`, `Inbound.created_at`, `Admission` and `Outcome` (R2)
+- [X] T014 [P] Define the core's interfaces `StateStore`, `DeclineSwitch`, `Counts`, `ArrivalLog`, `Replier`, `Handling`, `Delivery` and `Commands` in `src/vy_agent/core/ports.py` (contracts/commands.md, contracts/shared-state.md)
+- [X] T015 Write the contract tests of `StateStore.claim` in `tests/state/test_store_contract.py`, run against Redis's stand-in, against the store inside the process, and against a real Redis when `VY_TEST_REDIS_URL` names one: one claim wins, two at the same instant, expiry, and one ID from two conversations is two activities (FR-009, SC-004, R10)
+- [X] T016 [P] Implement the store inside the process in `src/vy_agent/state/local_store.py`, bounded by count and by the claim's life (FR-010, R9)
+- [X] T017 Implement `src/vy_agent/state/redis_store.py`: the connection built from the address's parts with the certificate and the host name verified, `VY_STATE_CA_FILE`, the key's prefix and hash-tag digest, the 0.5 s limit, and `claim` on the digest of the two IDs (FR-009, FR-024, R9, R10, contracts/shared-state.md)
+- [X] T018 [P] Write the tests of the TLS context and of the binding of clients to hosts in `tests/outbound/test_trust.py` and `tests/outbound/test_hosts.py`: only the bundled authorities, the environment's trust and proxy settings ignored, an HTTP redirect never followed, a call outside a client's hosts refused before it is sent and named once an hour, each token only to its own host, the bot token never to a SignalR host (FR-019, FR-020, SC-016, R6, R7)
+- [X] T019 Implement `src/vy_agent/outbound/trust.py`: one TLS context from the bundled authorities, and the check at start that stops Vy for a certificate that does not verify and reports a host it can't reach (FR-020, R7)
+- [X] T020 Implement `src/vy_agent/outbound/hosts.py`: each client's hosts and token, the parse of a reply address, and the refusal of a call outside the set (FR-019, R6)
+- [X] T021 [P] Write the tests of sign-in in `tests/outbound/test_sign_in.py`: the first token fetched in a worker thread with a time limit, every later fetch the same way, renewal ahead of expiry, the environment's trust settings ignored (FR-021, FR-044, R5)
+- [X] T022 Implement `src/vy_agent/outbound/sign_in.py`: the MSAL client on a session of Vy's own, and the Agents SDK's connection and token-provider protocols on top of it (FR-044, R5)
+- [X] T023 Confirm fact 4, then implement the client factory for the SDK's adapter in `src/vy_agent/outbound/reply.py` on one shared connector, with a test in `tests/outbound/test_reply.py` that two turns use one connection to the reply host (FR-021, R6)
+- [X] T024 Confirm fact 8, then write the stand-in that stops passing bytes without closing in `tests/standins/silent_proxy.py` and the test of a dead idle connection for each outbound client in `tests/outbound/test_dead_connection.py` (FR-021, SC-009, R23)
+- [X] T025 Add `scripts/ci/platforms.sh` and the CI workflow `platforms.yml`, which run T024's test natively on Linux, macOS and Windows; the workflow's actions are pinned by commit, and anything it downloads is checked against its release checksum (constitution, Technology Constraints) (FR-021, SC-009)
 
 **Checkpoint**: settings, logs, both stores and the sign-in and reply clients exist and are tested; the socket's clients and Graph's join the same tests in their own phases (T081, T101); the stories can begin
 
@@ -363,3 +363,25 @@ The run in staging, T105 to T110. On the socket path that includes the measureme
 - A test is seen to fail before its code is written
 - Commit after each task or logical group, and stop at any checkpoint to validate
 - A CI workflow is added where the repository keeps its workflows; a copy of the repository with its own pipeline calls the same `scripts/ci/<job>.sh`
+
+---
+
+## Phase 10: Convergence
+
+- [X] T117 Add the CI workflow `platforms.yml`, which runs `scripts/ci/platforms.sh` natively on Linux, macOS and Windows with its actions pinned by commit, so that T025 and the line on it in `README.md` are true per FR-021, SC-009 (partial)
+- [X] T118 Call `scripts/ci/imports.sh` from CI's lint workflow `lint.yml`, so that the core's boundary is checked in CI as well as in the commit hook, as `README.md` says per FR-032 (partial)
+- [X] T119 Check the host of every request a reply client's session makes, and not only the reply address when the client is built, in `src/vy_agent/outbound/reply.py`, with a test in `tests/outbound/test_reply.py` per FR-019 (partial)
+- [X] T120 Write an exception that Python could not raise (`sys.unraisablehook`) as its type and place, and stop `logging` from printing a record's message when a handler fails, in `src/vy_agent/observability/logging.py`, with tests in `tests/observability/test_logging.py` per FR-028 (partial)
+- [ ] T121 Start `SignIn.keep_fresh` and `Counts.write_every` when Vy starts, and close the reply clients' connector and write the last counts when it stops, in `src/vy_agent/app.py`, once T040 has built the composition root per plan: R5, R6, R18 (missing)
+- [X] T122 Take the lock for the first fetch in `SignIn.start`, and keep a fetch that ran out of time from sharing the session with the next one, in `src/vy_agent/outbound/sign_in.py`, with a test in `tests/outbound/test_sign_in.py` per FR-021 (partial)
+- [X] T123 Name `vy_agent.settings` and `vy_agent.pod` in the import contract of `pyproject.toml`, or say there why the core may import them, since the contract's own comment says each sibling of the core is added when it is created per FR-032 (contradicts)
+
+---
+
+## Phase 11: Convergence
+
+- [ ] T124 Refuse at registration a command's name that is not a lower-case word of letters, digits and underscores, at most 40, in `src/vy_agent/core/commands.py` with T033, with a test in `tests/core/test_commands.py`, and say so in `contracts/commands.md`: the log and the counts take a command's name in that form only, and a name of another form would be lost from its `request` line and counted as `other` per FR-007, FR-028 (partial)
+- [X] T125 Record in the row of fact 8 in `research.md` that CI's platforms job read the three keep-alive times back from a socket on Linux, macOS and Windows, and that macOS has the idle time under its own name, so that only `websockets`' sockets stay open for phase 6 per T024: research.md fact 8 (partial)
+- [X] T126 Add a test in `tests/state/test_stores.py`, on the stand-in of `tests/standins/lossy_store.py`, that an answer which arrives after a claim ran out of time is not read by the next claim per FR-009, FR-021 (missing)
+- [ ] T127 List the causes a connection can end with in `contracts/logs-and-counts.md` once the socket path names them, and hold the log's `cause` and the label `cause` of `connections_lost` to that list in `src/vy_agent/observability/logging.py` and `src/vy_agent/observability/counts.py`, where each is now any lower-case word per contracts/logs-and-counts.md: `cause` (partial)
+- [X] T128 Say in R7 of `research.md` that Vy takes `SSLKEYLOGFILE` out of its environment at start and before it builds a TLS context, and why, since `src/vy_agent/outbound/trust.py` does it and no design document says so per FR-020 (unrequested)

@@ -8,23 +8,31 @@ authors = [
 ]
 requires-python = ">=3.12"
 dependencies = [
+    "aiohttp>=3.14.5",
+    "certifi>=2026.11.20",
     "fastapi[standard]>=0.166.0",
     "httpx>=0.29.0",
+    "httpx2>=2.18.1",
     "microsoft-agents-activity>=1.10.0",
     "microsoft-agents-authentication-msal>=1.10.0",
     "microsoft-agents-hosting-core>=1.10.0",
     "microsoft-agents-hosting-fastapi>=1.10.0",
     "microsoft-agents-hosting-msteams>=1.10.0",
+    "msal>=1.39.0",
     "openai>=3.66.0",
     "pydantic-settings>=2.16.4",
+    "pyjwt[crypto]>=2.15.1",
     "python-dotenv>=1.2.4",
     "redis>=8.2.0",
+    "requests>=2.34.2",
     "structlog>=26.1.0",
     "tiktoken>=0.14.0",
+    "uvicorn>=0.56.0",
+    "websockets>=17.4",
 ]
 
 [project.scripts]
-vy-agent = "vy_agent:main"
+vy-agent = "vy_agent.__main__:main"
 
 [build-system]
 requires = ["uv_build>=0.12.21,<0.13.0"]
@@ -32,7 +40,10 @@ build-backend = "uv_build"
 
 [dependency-groups]
 dev = [
-    "fakeredis>=2.41.0",
+    # The lua extra: Redis's stand-in runs the store's scripts only with it.
+    "fakeredis[lua]>=2.41.0",
+    # The check of the core's boundary (constitution principle III); its contract is below.
+    "import-linter>=2.18",
     "pre-commit>=4.7.0",
     # The hook and CI both run the version uv.lock names, so they agree; a newer pyright
     # comes in only with an upgrade of the lock file, and may report more. The nodejs extra
@@ -48,11 +59,18 @@ dev = [
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+# trials: the many-times-over tests of the spec's success criteria (1,000 messages, 100
+# stops). The commit hook leaves them out for speed; CI runs them.
+markers = ["trials: the repeated trials of a success criterion; left out of the commit hook"]
 
 # Coverage is measured when pytest is given --cov, as the commit hook and CI give it. A run
 # of one file is not measured, so it is not held to the whole suite's number.
 [tool.coverage.run]
 source = ["vy_agent"]
+# Microsoft's socket-mode transport, copied unchanged (spec 002, FR-042). It is not Vy's own
+# code, and it is tested through Vy's host, against a stand-in.
+omit = ["src/vy_agent/delivery/socket/transport/*"]
 # Python 3.12's own monitoring: much faster than the default tracer. On 3.12 it counts
 # lines, not branches.
 core = "sysmon"
@@ -69,6 +87,9 @@ skip_covered = true
 # code and the tests against the packages in .venv.
 [tool.pyright]
 include = ["src", "tests"]
+# Microsoft's socket-mode transport, copied unchanged (spec 002, FR-042): its types are
+# Microsoft's to keep, and fixing a finding would change the copy.
+exclude = ["src/vy_agent/delivery/socket/transport"]
 pythonVersion = "3.12"
 typeCheckingMode = "standard"
 # Only `# pyright: ignore[rule]` silences a line, so every suppression names its rule. A
@@ -91,8 +112,9 @@ line-length = 100
 target-version = "py312"
 src = ["src", "tests"]          # first-party import detection for isort
 # .specify holds Spec Kit's generated scripts, which are not edited by hand and do not
-# follow this project's rules.
-extend-exclude = [".specify"]
+# follow this project's rules. The transport folder is Microsoft's socket-mode code, copied
+# unchanged (spec 002, FR-042): its rules are Microsoft's, and a fix would change the copy.
+extend-exclude = [".specify", "src/vy_agent/delivery/socket/transport"]
 
 [tool.ruff.lint]
 select = [
@@ -114,7 +136,9 @@ select = [
 ignore = ["E501"]  # line length is the formatter's job
 
 [tool.ruff.lint.per-file-ignores]
-"tests/**" = ["S101", "ARG"]            # assert and unused fixtures are normal in tests
+# In tests: assert and unused fixtures are normal (S101, ARG), and the made-up secrets and
+# tokens a test feeds Vy are not credentials (S105, S106).
+"tests/**" = ["S101", "ARG", "S105", "S106"]
 
 [tool.ruff.lint.isort]
 known-first-party = ["vy_agent", "tests"]
@@ -125,3 +149,50 @@ extend-immutable-calls = ["fastapi.Depends", "fastapi.Query", "fastapi.Path", "f
 
 [tool.ruff.format]
 docstring-code-format = true
+
+# The core's boundary (constitution principle III; spec 002, FR-032): vy_agent.core holds
+# what is neither a channel, a delivery path nor a vendor client, and may import none of
+# them, directly or through another module of Vy. `uv run lint-imports` checks it, in the
+# commit hook and in CI.
+[tool.importlinter]
+root_package = "vy_agent"
+include_external_packages = true
+
+[[tool.importlinter.contracts]]
+name = "The core imports no channel SDK, transport or vendor client"
+type = "forbidden"
+source_modules = ["vy_agent.core"]
+forbidden_modules = [
+    # Channel SDKs.
+    "microsoft_agents",
+    "microsoft_teams",
+    # Transports and what serves them.
+    "fastapi",
+    "starlette",
+    "uvicorn",
+    "websockets",
+    "aiohttp",
+    "httpx",
+    "httpx2",
+    "requests",
+    # Vendor clients.
+    "msal",
+    "redis",
+    "openai",
+    "anthropic",
+    # Libraries the core reaches only through a port: token checks, and the log.
+    "jwt",
+    "structlog",
+    # Vy's own adapters, which may import any of the above. A module must exist to be named
+    # here, so each new sibling of the core is added when it is created.
+    "vy_agent.teams",
+    "vy_agent.delivery",
+    "vy_agent.outbound",
+    "vy_agent.state",
+    "vy_agent.guards",
+    "vy_agent.observability",
+    "vy_agent.commands",
+    # Not adapters, and not the core's to read either: the core is given what it needs.
+    "vy_agent.settings",
+    "vy_agent.pod",
+]
