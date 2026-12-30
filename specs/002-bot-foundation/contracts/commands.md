@@ -44,7 +44,7 @@ class Commands(Protocol):
     def register(self, name: str, handler: Handler) -> None: ...
 ```
 
-- A name is one word, matched without regard to case against the first word after Vy's mention, or the first word of a one-on-one message. Nothing is guessed: a word that is not a registered name gets the fixed line that lists the names (FR-007).
+- A name is one word, a lower-case word of letters, digits and underscores that starts with a letter, at most 40, and a name of another form is an error at start: the log and the counts take a command's name in that form only ([logs-and-counts.md](logs-and-counts.md)). It is matched without regard to case against the first word after Vy's mention, or the first word of a one-on-one message. Nothing is guessed: a word that is not a registered name gets the fixed line that lists the names (FR-007).
 - Registration happens once, in the composition root, before Vy takes an activity. Registering a name twice is an error at start.
 - The handler is given a `Request` (who asked, where, the conversation's kind, the text after the command word, the activity's ID) and a `Replier`. It is not given the activity, the path, the mentions or the SDK.
 - A handler that raises, or that outlives `VY_HANDLER_SECONDS`, ends in the outcome `failed`: the requester gets the fixed error, and the failure is recorded by the exception's type, never its text (FR-012).

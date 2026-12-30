@@ -3,7 +3,7 @@
 It speaks enough of Redis's protocol for a claim. Told to, it stores a claim's key and closes the
 connection without answering, which is what a failover, a restart or a proxy's reset looks like
 to the pod that sent the claim: the key is set, and the pod never hears. A client that sends the
-command again finds its own key there.
+command again finds its own key there. It can also answer late, after the pod has given up.
 """
 
 import asyncio
@@ -21,6 +21,7 @@ class LossyStore:
         self.connections = 0
         self.lose_next_answer = False
         self.close_after_answer = False
+        self.delay_next_answer = 0.0
         self._open: set[asyncio.StreamWriter] = set()
 
     def close_connections(self) -> None:
@@ -53,6 +54,9 @@ class LossyStore:
                     if self.lose_next_answer:
                         self.lose_next_answer = False
                         return
+                    if self.delay_next_answer:
+                        delay, self.delay_next_answer = self.delay_next_answer, 0.0
+                        await asyncio.sleep(delay)
                     writer.write(b"_\r\n" if held else b"+OK\r\n")
                     if self.close_after_answer:
                         self.close_after_answer = False

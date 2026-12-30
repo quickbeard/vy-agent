@@ -375,3 +375,13 @@ The run in staging, T105 to T110. On the socket path that includes the measureme
 - [ ] T121 Start `SignIn.keep_fresh` and `Counts.write_every` when Vy starts, and close the reply clients' connector and write the last counts when it stops, in `src/vy_agent/app.py`, once T040 has built the composition root per plan: R5, R6, R18 (missing)
 - [X] T122 Take the lock for the first fetch in `SignIn.start`, and keep a fetch that ran out of time from sharing the session with the next one, in `src/vy_agent/outbound/sign_in.py`, with a test in `tests/outbound/test_sign_in.py` per FR-021 (partial)
 - [X] T123 Name `vy_agent.settings` and `vy_agent.pod` in the import contract of `pyproject.toml`, or say there why the core may import them, since the contract's own comment says each sibling of the core is added when it is created per FR-032 (contradicts)
+
+---
+
+## Phase 11: Convergence
+
+- [ ] T124 Refuse at registration a command's name that is not a lower-case word of letters, digits and underscores, at most 40, in `src/vy_agent/core/commands.py` with T033, with a test in `tests/core/test_commands.py`, and say so in `contracts/commands.md`: the log and the counts take a command's name in that form only, and a name of another form would be lost from its `request` line and counted as `other` per FR-007, FR-028 (partial)
+- [X] T125 Record in the row of fact 8 in `research.md` that CI's platforms job read the three keep-alive times back from a socket on Linux, macOS and Windows, and that macOS has the idle time under its own name, so that only `websockets`' sockets stay open for phase 6 per T024: research.md fact 8 (partial)
+- [X] T126 Add a test in `tests/state/test_stores.py`, on the stand-in of `tests/standins/lossy_store.py`, that an answer which arrives after a claim ran out of time is not read by the next claim per FR-009, FR-021 (missing)
+- [ ] T127 List the causes a connection can end with in `contracts/logs-and-counts.md` once the socket path names them, and hold the log's `cause` and the label `cause` of `connections_lost` to that list in `src/vy_agent/observability/logging.py` and `src/vy_agent/observability/counts.py`, where each is now any lower-case word per contracts/logs-and-counts.md: `cause` (partial)
+- [X] T128 Say in R7 of `research.md` that Vy takes `SSLKEYLOGFILE` out of its environment at start and before it builds a TLS context, and why, since `src/vy_agent/outbound/trust.py` does it and no design document says so per FR-020 (unrequested)

@@ -174,6 +174,27 @@ async def test_a_connection_the_store_closed_while_idle_is_replaced_without_a_fa
         await store.close()
 
 
+async def test_an_answer_that_comes_after_a_claim_gave_up_is_not_read_by_the_next_claim(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async with serve_lossy_store() as server:
+        settings = _settings(monkeypatch, VY_STATE_URL=f"redis://127.0.0.1:{server.port}")
+        store = RedisStore(connect(settings), Keys("vy", CLIENT_ID), ttl_seconds=60)
+        assert await store.claim(CHAT, "held") is ClaimResult.CLAIMED
+        # A claim of a new ID gives up, and its answer, "claimed", is on its way.
+        monkeypatch.setattr("vy_agent.state.redis_store.CALL_SECONDS", 0.05)
+        server.delay_next_answer = 0.3
+        assert await store.claim(CHAT, "new") is ClaimResult.UNAVAILABLE
+        monkeypatch.setattr("vy_agent.state.redis_store.CALL_SECONDS", 0.5)
+        # Read from the same connection, that answer would grant an ID another pod holds,
+        # at once or after it has arrived.
+        assert await store.claim(CHAT, "held") is ClaimResult.ALREADY_CLAIMED
+        await asyncio.sleep(0.4)
+        assert await store.claim(CHAT, "held") is ClaimResult.ALREADY_CLAIMED
+        assert server.connections == 2
+        await store.close()
+
+
 # --- the fallback
 
 
