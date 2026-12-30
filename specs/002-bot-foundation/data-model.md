@@ -55,7 +55,7 @@ The result of `handle` (steps 5 to 9, with step 6a), which is also the outcome o
 | `handled` | 9 | the handler's reply |
 | `failed` | 9 | the fixed error |
 
-Outcomes from step 7 on are logged with the activity's, the conversation's and the requester's IDs and the two times of FR-028. The outcomes before step 7 are counts only.
+Outcomes from step 7 on are logged with the activity's, the conversation's and the requester's IDs and the two times of FR-028. The outcomes before step 7 are counts only, except `not_a_user`, which also has the line FR-073 gives it.
 
 ### Request and Replier
 
@@ -128,7 +128,7 @@ Read once at start and validated (FR-023). The full list is [contracts/settings.
 
 ### The profile, and the investigator's users
 
-The profile is `assistant` or `investigator` (FR-072), and is on every log line and in both health answers (FR-074). The investigator's users are held in each pod's memory as a set of directory object IDs in lower case, read from `VY_AGENT_ALLOWED_USERS` at start (FR-073). The assistant has no such set. Nothing of either is shared between pods.
+The profile is `assistant` or `investigator` (FR-072), and is on every log line written once the settings are read and in both health answers (FR-074). The investigator's users are held in each pod's memory as a set of directory object IDs in lower case, read from `VY_AGENT_ALLOWED_USERS` at start (FR-073). The assistant has no such set. Nothing of either is shared between pods.
 
 ### The decline switch's state
 

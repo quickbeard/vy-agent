@@ -16,8 +16,8 @@ Every field has a form as well, and a value that has not its field's form is tre
 | Field | Meaning |
 |---|---|
 | `at`, `level`, `event` | when, how serious, and which event |
-| `pod`, `profile` | the pod's ID, and which agent the pod runs as, `assistant` or `investigator`; both are on every line (FR-074) |
-| `activity`, `conversation`, `requester` | opaque IDs |
+| `pod`, `profile` | the pod's ID, on every line; and which agent the pod runs as, `assistant` or `investigator`, on every line once the settings are read (FR-074) |
+| `activity`, `conversation`, `requester` | opaque IDs, as Teams gives them. A person's directory object ID is never one of them (FR-073) |
 | `type` | an activity's type, as Teams names it |
 | `outcome` | an outcome of [data-model.md](../data-model.md) |
 | `command` | a registered command's name; never a word that matched none |
@@ -44,6 +44,7 @@ Every field has a form as well, and a value that has not its field's form is tre
 | `arrived` | each activity from a listed conversation as it arrives: IDs and type (FR-065) | never in `production` |
 | `update_seen` | each `messageUpdate` from a listed conversation: event type, field names, times (FR-062) | never in `production` |
 | `unlisted` | an addressed message from an unlisted conversation: the conversation's ID and nothing else, at most once an hour for a conversation (FR-016) | never in `production` |
+| `not_a_user` | the investigator's: a message addressed to it by a person who is not one of its users, with the activity's, the conversation's and the requester's IDs, at most once an hour for a requester (FR-073) | all |
 | `switch`, `store`, `sign_in` | a change of state | all |
 | `token` | a token fetched from the sign-in service, with its duration; never the token | all |
 | `refused_call` | an outbound call to a host outside the list, with the host's name, at most once an hour for a host (FR-019) | all |
@@ -84,7 +85,7 @@ Each is a number since the pod started, by the labels shown. No label is an ID. 
 | `standby_connected_alone` | reason (`lost_pod`, `untaken_stop`, `failed_takeover`, `wait_ended`, `store_unavailable`) | FR-058 |
 | `handler_failures` | error type | FR-012 |
 
-`dropped` with the reason `not_a_user` is the investigator's alone: a message addressed to it by a person who is not one of its users. It carries no ID, and no log line is written for such a message. Anything above zero means that the two lists a deployment keeps disagree, or that Teams let through what it should not (FR-073).
+`dropped` with the reason `not_a_user` is the investigator's alone: a message addressed to it by a person who is not one of its users. The count carries no ID; the line `not_a_user` carries them, at most once an hour for a requester. It counts arrivals, so a message that arrives twice is counted twice. Anything above zero means that the two lists a deployment keeps disagree, or that Teams let through what it should not (FR-073).
 
 ## The canary
 

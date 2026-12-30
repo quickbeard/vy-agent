@@ -89,7 +89,7 @@ uv run vy-agent manifest --out build/appPackage     # fills the manifest templat
 uv run vy-agent
 ```
 
-Expected: Vy answers `echo` in that chat and in no other; it opens no port but the health listener on loopback; a mention from a chat that is not listed gets no reply, and the log has an `unlisted` line with that chat's ID, which is how a developer finds the ID to list. As the investigator, a mention by a member of the test chat who is not on the list gets no reply and no line, and the count `dropped` with the reason `not_a_user` goes up by one.
+Expected: Vy answers `echo` in that chat and in no other; it opens no port but the health listener on loopback; a mention from a chat that is not listed gets no reply, and the log has an `unlisted` line with that chat's ID, which is how a developer finds the ID to list. As the investigator, a mention by a member of the test chat who is not on the list gets no reply; the count `dropped` with the reason `not_a_user` goes up by one, and the log has one `not_a_user` line with the message's IDs.
 
 ## 6. The walking skeleton, in staging (US6)
 
@@ -109,7 +109,7 @@ Done by a person, with the staging deployment's own bot, manifests and record. N
    ```
 
    It writes the delivery record of FR-062. From it: the default of `VY_UPDATE_WINDOW_SECONDS` is confirmed or changed, the rule for a meeting chat is fixed (FR-034), and whether anything arrives for the app's removal is known.
-   Three more actions, for the facts of FR-075: a quoted reply to one of Vy's `echo` replies and a forward of one; Vy added to a second listed test chat; and a mention of Vy typed by a member of the test chat to whom the app is not available, who is on Vy's own list of users unless Vy runs as the assistant. The same script records each: how Graph lists Vy's own post and what a quote and a forward carry of its author, what arrived when Vy was added, and whether anything arrived from that member.
+   Three more actions, for the facts of FR-075: a quoted reply to one of Vy's `echo` replies and a forward of one into a listed test chat; Vy added to a second listed test chat; and a mention of Vy typed by a member of the test chat to whom the app is not available, who is on Vy's own list of users unless Vy runs as the assistant. The same script records each: how Graph lists Vy's own post and what a quote and a forward carry of its author, what arrived when Vy was added, and whether anything arrived from that member.
 5. On the socket path, at least 10 rollouts between two builds that both hand over, under test traffic, with each stop's outcome and every message missing against Graph's list (SC-013).
 6. On the socket path, the measurement of FR-070. The line is in the spec and is not moved: at least 4,700 requests, each a mention of Vy with `echo` and a number of its own, one every 45 s, to at least two pods, with nothing stopped by the test. It passes with at most 4 requests that got no reply. It takes about 59 hours of sending and may be made in parts. At least a minute after the last request:
 

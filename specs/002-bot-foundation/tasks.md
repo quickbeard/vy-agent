@@ -65,12 +65,14 @@ Single project in the src layout: `src/vy_agent/`, `tests/`, `scripts/`, `teams/
 - [X] T024 Confirm fact 8, then write the stand-in that stops passing bytes without closing in `tests/standins/silent_proxy.py` and the test of a dead idle connection for each outbound client in `tests/outbound/test_dead_connection.py` (FR-021, SC-009, R23)
 - [X] T025 Add `scripts/ci/platforms.sh` and the CI workflow `platforms.yml`, which run T024's test natively on Linux, macOS and Windows; the workflow's actions are pinned by commit, and anything it downloads is checked against its release checksum (constitution, Technology Constraints) (FR-021, SC-009)
 
-### Added with the two agents (30 Dec 2026): a pull request of their own, before Phase 3
+### Added with the two agents (30 Dec 2026): a pull request of their own, before Phase 3, so that the investigator never runs with a check that passes everyone
 
-- [ ] T129 [P] Write the tests of the profile and of the investigator's list in `tests/test_settings.py`: `VY_PROFILE`'s two values, its default and a value Vy doesn't know; the list's entries as directory object IDs read in lower case; an investigator with credentials and an empty list, or an entry of another form; the list ignored in the local mode; the assistant with `VY_AGENT_ALLOWED_USERS`, with `VY_ASSISTANT_APP_ID` and with a setting that begins `VY_CASE_`, in the environment and in the settings file; the investigator with `VY_INVESTIGATOR_APP_ID`; and a message that names the setting and never a value (FR-072, FR-073, contracts/settings.md)
-- [ ] T130 Implement `VY_PROFILE`, `VY_AGENT_ALLOWED_USERS` and the refusal of the other profile's settings in `src/vy_agent/settings.py`, and add both settings to `.env.example` (FR-023, FR-072, FR-073, R19, R27)
-- [ ] T131 [P] Write the test that every line carries its profile in `tests/observability/test_logging.py`, then add the field `profile` with its two values to `src/vy_agent/observability/logging.py` and pass the profile from `src/vy_agent/__main__.py` (FR-074, R18, contracts/logs-and-counts.md)
+- [ ] T129 [P] Write the tests of the profile and of the investigator's list in `tests/test_settings.py`: `VY_PROFILE`'s two values, its default and a value Vy doesn't know; the list's entries as directory object IDs read in lower case; an investigator with credentials and an empty list, or an entry of another form; the list ignored in the local mode; the assistant with `VY_AGENT_ALLOWED_USERS`, with `VY_ASSISTANT_APP_ID` and with a setting that begins `VY_CASE_`, in the environment and in the settings file; the investigator with `VY_INVESTIGATOR_APP_ID`; a refused name written in lower case, and one whose value is white space alone, which is not set; and a message that names the setting and never a value (FR-072, FR-073, contracts/settings.md)
+- [ ] T130 Implement `VY_PROFILE`, `VY_AGENT_ALLOWED_USERS` and the refusal of the other profile's settings in `src/vy_agent/settings.py`, and add both settings to `.env.example`, with a line that says one file can't serve both agents, since each refuses the other's settings (FR-023, FR-072, FR-073, R19, R27)
+- [ ] T131 [P] Write the tests that every line written once the settings are read carries its profile, and that a refusal to start carries the pod's ID alone, in `tests/observability/test_logging.py` and `tests/test_smoke.py`, then add the field `profile` with its two values to `src/vy_agent/observability/logging.py` and pass the profile from `src/vy_agent/__main__.py` (FR-074, R18, contracts/logs-and-counts.md)
 - [ ] T132 [P] Add `Inbound.sender_object_id`, `Request.requester_object_id` and the outcome `not_a_user` to `src/vy_agent/core/inbound.py` as data-model.md gives them, the interface `Users` to `src/vy_agent/core/ports.py`, and the reason `not_a_user` to the count `dropped` in `src/vy_agent/observability/counts.py`, each with its test (FR-073, R27; data-model.md `Inbound.sender_object_id`, `Request.requester_object_id`, `Outcome`)
+- [ ] T133 [P] Write the tests of the investigator's users in `tests/guards/test_users.py`: a sender on the list, one off it, one with no directory object ID, an ID given in upper case, the assistant's which passes everyone, and the local mode's which passes everyone (FR-073; data-model.md `Inbound.sender_object_id`)
+- [ ] T134 Implement the investigator's users in `src/vy_agent/guards/users.py` from the settings (FR-073, R27)
 
 **Checkpoint**: settings, logs, both stores and the sign-in and reply clients exist and are tested; the socket's clients and Graph's join the same tests in their own phases (T081, T101); the stories can begin
 
@@ -89,7 +91,7 @@ Single project in the src layout: `src/vy_agent/`, `tests/`, `scripts/`, `teams/
 - [ ] T026 [P] [US1] Write the tests of the addressed check in `tests/core/test_addressed.py`: a mention entity with Vy's ID, text that only reads like a mention, the one-on-one chat, a sender that is an app, several mentions (FR-004, FR-067; data-model.md `Inbound.mentioned_ids`, `Inbound.sender_kind`)
 - [ ] T027 [P] [US1] Write the tests of text clean-up in `tests/core/test_text.py`: Vy's mention removed, each quote placeholder removed only when its ID is among the quoted-reply entities, wherever it sits and however many, any other tag kept (FR-006; data-model.md `Inbound.quoted_ids`, `Inbound.own_mention_texts`)
 - [ ] T028 [P] [US1] Write the tests of the registry and the router in `tests/core/test_commands.py`: one word without regard to case, nothing guessed, a name registered twice is an error, an unknown word gets the line that lists the names (FR-007, FR-008)
-- [ ] T029 [P] [US1] Write the tests of the order of checks in `tests/core/test_handling.py`: steps 5 to 9 and each outcome of data-model.md `Outcome`, step 6a against a stand-in for `Users`, whose refusal gets no reply, no claim and no line and is counted, no line for an unaddressed message as production, a duplicate, an activity with no ID, a handler that fails or outlives its limit, and the `request` line with its IDs and times (FR-005, FR-009 to FR-012, FR-028, FR-066, FR-073)
+- [ ] T029 [P] [US1] Write the tests of the order of checks in `tests/core/test_handling.py`: steps 5 to 9 and each outcome of data-model.md `Outcome`, step 6a against a stand-in for `Users`, whose refusal gets no reply and no claim, is counted, and is logged at most once an hour for a requester, no line for an unaddressed message as production, a duplicate, an activity with no ID, a handler that fails or outlives its limit, and the `request` line with its IDs and times (FR-005, FR-009 to FR-012, FR-028, FR-066, FR-073)
 - [ ] T030 [P] [US1] Write the tests of the Teams adapter in `tests/teams/test_inbound.py`: each made-up activity becomes the `Inbound` data-model.md describes, the sender's directory object ID is read in lower case and is missing where the activity carries none, and one with no type or no conversation is refused (R2; data-model.md `Inbound.sender_kind`, `Inbound.sender_object_id`, `Inbound.conversation_kind`, `Inbound.created_at`)
 
 ### Implementation for User Story 1
@@ -98,12 +100,12 @@ Single project in the src layout: `src/vy_agent/`, `tests/`, `scripts/`, `teams/
 - [ ] T032 [P] [US1] Implement text clean-up in `src/vy_agent/core/text.py` (FR-006)
 - [ ] T033 [P] [US1] Implement the registry and the router in `src/vy_agent/core/commands.py`, with the fixed lines of contracts/commands.md (FR-007, FR-008)
 - [ ] T034 [P] [US1] Implement the table of requests in flight in `src/vy_agent/core/inflight.py` (FR-026, R3; data-model.md "In-flight table")
-- [ ] T035 [US1] Implement `admit` and `handle` in `src/vy_agent/core/handling.py`: the order of FR-066, step 6a asked of `Users`, an activity with no ID dropped as data-model.md `Inbound.id` says, the claim after the addressed check, the fixed error for a handler that fails, and the time limit of a handler's task (FR-005, FR-009 to FR-012, FR-066, FR-073, R2, R3, R27)
+- [ ] T035 [US1] Implement `admit` and `handle` in `src/vy_agent/core/handling.py`: the order of FR-066, step 6a asked of `Users` with its count and its line at most once an hour for a requester from a bounded table, an activity with no ID dropped as data-model.md `Inbound.id` says, the claim after the addressed check, the fixed error for a handler that fails, and the time limit of a handler's task (FR-005, FR-009 to FR-012, FR-066, FR-073, R2, R3, R27)
 - [ ] T036 [US1] Implement the Teams adapter in `src/vy_agent/teams/inbound.py`, with the rule for `Inbound.sender_kind` that data-model.md gives, and `Inbound.sender_object_id` (R2, R27)
 - [ ] T037 [US1] Confirm facts 2 and 3 against a stand-in for the reply service in `tests/standins/reply_service.py`, then implement the turn function and the proactive `Replier` in `src/vy_agent/teams/turn.py`: text format plain, no entities, and the SDK's default error handler replaced (FR-003, FR-012, R3, R4, contracts/commands.md)
 - [ ] T038 [US1] Confirm fact 7, then implement the embedded server in `src/vy_agent/delivery/http/server.py` and `POST /api/messages` in `src/vy_agent/delivery/http/messaging.py` for the local mode: acknowledge with 202, then handle; 400 and 501 as contracts/http.md gives them (FR-001, FR-002, FR-003, FR-037, R8)
 - [ ] T039 [P] [US1] Implement `echo` in `src/vy_agent/commands/echo.py`, registered only outside production (FR-060, R20)
-- [ ] T040 [US1] Implement the composition root in `src/vy_agent/app.py` and run it from `src/vy_agent/__main__.py`: settings, logs with the profile, counts, the store, the registry, a `Users` that passes every sender until T134 gives the investigator its own, and the delivery path that `VY_DELIVERY` names (FR-001, FR-002, FR-074)
+- [ ] T040 [US1] Implement the composition root in `src/vy_agent/app.py` and run it from `src/vy_agent/__main__.py`: settings, logs with the profile, counts, the store, the registry, the profile's `Users` from `src/vy_agent/guards/users.py`, and the delivery path that `VY_DELIVERY` names (FR-001, FR-002, FR-074)
 - [ ] T041 [US1] Write the story's scenarios 1 to 7 as tests through the messaging endpoint in `tests/delivery/http/test_us1_scenarios.py` (US1)
 - [ ] T042 [US1] Write the trials in `tests/trials/test_unaddressed.py` (1,000 unaddressed messages, as production and not) and `tests/trials/test_duplicates.py` (1,000 duplicates to one pod and to two at once, and one ID from two conversations) (SC-002, SC-004)
 
@@ -133,15 +135,14 @@ Single project in the src layout: `src/vy_agent/`, `tests/`, `scripts/`, `teams/
 
 ### Implementation for User Story 2
 
-- [ ] T133 [P] [US2] Write the tests of the investigator's users in `tests/guards/test_users.py`: a sender on the list, one off it, one with no directory object ID, an ID given in upper case, the assistant's which passes everyone, and the local mode's which passes everyone; and through `handle`: no reply, no notice while the decline switch is on, no claim, no line, and the count `dropped` with the reason `not_a_user`, which an unaddressed message from the same sender does not raise (FR-066, FR-073; data-model.md `Inbound.sender_object_id`)
+- [ ] T139 [P] [US2] Write the tests of step 6a through `handle` in `tests/guards/test_users_handling.py`, with the investigator's own list: no reply, no notice while the decline switch is on, no claim, the count `dropped` with the reason `not_a_user`, which an unaddressed message from the same sender does not raise and a second copy of the same message does, and the `not_a_user` line with its three IDs, once an hour for a requester, beside the arrival line outside production (FR-066, FR-073; data-model.md `Inbound.sender_object_id`)
 - [ ] T051 [US2] Implement steps 2 to 4 in `admit` in `src/vy_agent/core/handling.py` and the arrival log and the `unlisted` line in `src/vy_agent/observability/logging.py`, with an arrival log that does not exist as production (FR-014, FR-016, FR-065, FR-066)
 - [ ] T052 [US2] Implement the decline switch in `src/vy_agent/guards/decline.py` and wire it at step 8 and into readiness (FR-017, R11; data-model.md "The decline switch's state")
 - [ ] T053 [US2] Implement the local mode's detection and refusals in `src/vy_agent/guards/local_mode.py` and call it from `src/vy_agent/app.py` (FR-018, R19)
 - [ ] T054 [US2] Implement the limits: the body's in `src/vy_agent/delivery/http/messaging.py`, the text's, the bound on requests and the bounds on fixed lines in `src/vy_agent/core/handling.py` and `src/vy_agent/core/inflight.py` (FR-068, FR-071, R3)
 - [ ] T055 [US2] Check the reply address, data-model.md `Inbound.reply_host`, before any reply in `src/vy_agent/teams/turn.py`, with `src/vy_agent/outbound/hosts.py` (FR-019, R6)
-- [ ] T134 [US2] Implement the investigator's users in `src/vy_agent/guards/users.py` from the settings, and give it to `handle` in `src/vy_agent/app.py` in place of T040's (FR-073, R27)
-- [ ] T135 [US2] Write the trial in `tests/trials/test_not_users.py`: 1,000 messages addressed to the investigator by senders who are not its users, none with a reply, a shared record or a line and each counted, and the same messages from one of its users each answered (SC-017)
-- [ ] T056 [US2] Write the canary in `tests/test_canary.py` with both markers, for every case this phase can reach: the fields of a message that is answered, one whose handler fails, one not addressed, one from an unlisted conversation, one addressed to the investigator by a sender who is not one of its users, the decline notice, a text over the limit, an invoke's value, and the store's password in an address that fails validation and in a store that refuses the connection (FR-022, FR-029)
+- [ ] T135 [US2] Write the trial in `tests/trials/test_not_users.py`: 1,000 messages addressed to the investigator by senders who are not its users, none with a reply or a shared record, each counted, one `not_a_user` line for each requester, and the same messages from one of its users each answered (SC-017)
+- [ ] T056 [US2] Write the canary in `tests/test_canary.py` with both markers, for every case this phase can reach: the fields of a message that is answered, one whose handler fails, one not addressed, one from an unlisted conversation, one addressed to the investigator by a sender who is not one of its users, and a third marker as the sender's directory object ID in every case, the decline notice, a text over the limit, an invoke's value, and the store's password in an address that fails validation and in a store that refuses the connection (FR-022, FR-029)
 
 **Checkpoint**: stories 1 and 2 hold together; the HTTPS path is complete on loopback
 
@@ -293,7 +294,7 @@ Single project in the src layout: `src/vy_agent/`, `tests/`, `scripts/`, `teams/
 ### Phase Dependencies
 
 - **Setup (Phase 1)**: no dependencies
-- **Foundational (Phase 2)**: depends on Setup; blocks every story. Its tasks added with the two agents, T129 to T132, come before Phase 3, whose order of checks and whose adapter use what they add
+- **Foundational (Phase 2)**: depends on Setup; blocks every story. Its tasks added with the two agents, T129 to T134, come before Phase 3, whose order of checks, adapter and composition root use what they add
 - **US1 (Phase 3)**: depends on Foundational
 - **US2 (Phase 4)**: depends on US1, whose order of checks and messaging endpoint it guards
 - **US3 (Phase 5)**: depends on US1 for a process to start and stop; its health reads the switch of US2 where that exists
@@ -355,7 +356,7 @@ That is a Vy that echoes on loopback. Nothing of it may face Teams before Phase 
 
 One pull request for each phase, as docs/spec-kit-workflow.md says, each with its checkpoint:
 
-1. Setup and Foundational, then the tasks added with the two agents (T129 to T132)
+1. Setup and Foundational, then the tasks added with the two agents (T129 to T134)
 2. US1, then US2: the HTTPS path, complete on loopback
 3. US3: the image and its CI job
 4. US4: the socket path on loopback
@@ -374,6 +375,7 @@ The run in staging, T105 to T110. On the socket path that includes the measureme
 
 - [P] tasks are different files with no dependency on an unfinished task
 - The label of a story ties a task to it for traceability
+- A task's ID is its name and not its place in the order: the tasks added with the two agents on 30 Dec 2026, T129 to T139, sit in the phases they belong to
 - A test is seen to fail before its code is written
 - Commit after each task or logical group, and stop at any checkpoint to validate
 - A CI workflow is added where the repository keeps its workflows; a copy of the repository with its own pipeline calls the same `scripts/ci/<job>.sh`

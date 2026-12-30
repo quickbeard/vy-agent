@@ -28,7 +28,7 @@ A list is comma separated. A duration is in seconds.
 | the assistant | any setting whose name begins with `VY_CASE_` | the investigator's: the case system's, from the case-lookup spec |
 | the investigator | `VY_INVESTIGATOR_APP_ID` | the assistant's: Agent Vy's application ID, from the same later spec |
 
-The names that later specs define are known here only to be refused. The refusal reads the environment and the settings file, since a setting this feature does not otherwise read is not a field of `Settings`.
+The names that later specs define are known here only to be refused. The refusal reads the environment and the settings file, since a setting this feature does not otherwise read is not a field of `Settings`. Names are compared without regard to letter case, as the settings class reads them, and a value that is empty or only white space is not set, in the environment and in the file alike.
 
 ## Listening
 
