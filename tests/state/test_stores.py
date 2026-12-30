@@ -1,14 +1,17 @@
 """What each store does beyond the shared contract: keys, bounds, the fallback, the connection."""
 
+import asyncio
 from pathlib import Path
 
 import certifi
 import fakeredis
 import pytest
 import redis.asyncio as redis
+from redis.asyncio.retry import Retry
 from redis.exceptions import ConnectionError as RedisConnectionError
 
 from tests.conftest import CapturedLog
+from tests.standins.lossy_store import serve_lossy_store
 from vy_agent.core.ports import ClaimResult
 from vy_agent.observability.counts import Counts
 from vy_agent.observability.logging import Events
@@ -79,6 +82,19 @@ async def test_the_local_store_is_bounded_and_the_oldest_gives_way() -> None:
     assert await store.claim(CHAT, "0") is ClaimResult.CLAIMED
 
 
+async def test_the_local_store_forgets_every_claim_that_has_ended_at_once() -> None:
+    now = [0.0]
+    store = LocalStore(ttl_seconds=60, clock=lambda: now[0])
+    for number in range(5):
+        await store.claim(CHAT, str(number))
+    now[0] = 30.0
+    await store.claim(CHAT, "later")
+    now[0] = 60.0
+    assert await store.claim(CHAT, "new") is ClaimResult.CLAIMED
+    assert len(store) == 2
+    assert await store.claim(CHAT, "later") is ClaimResult.ALREADY_CLAIMED
+
+
 # --- the shared store when it can't be reached
 
 
@@ -89,8 +105,6 @@ class _Down(fakeredis.FakeAsyncRedis):
 
 class _Slow(fakeredis.FakeAsyncRedis):
     async def set(self, *args: object, **kwargs: object) -> None:  # pyright: ignore[reportIncompatibleMethodOverride]  # the stand-in's signature
-        import asyncio
-
         await asyncio.sleep(5)
 
 
@@ -102,6 +116,62 @@ async def test_a_call_that_fails_or_runs_out_is_unavailable(
     store = RedisStore(client(), Keys("vy", CLIENT_ID), ttl_seconds=60)
     assert await store.claim(CHAT, MESSAGE) is ClaimResult.UNAVAILABLE
     await store.close()
+
+
+# --- a claim whose answer is lost
+
+
+async def test_the_client_sends_no_command_a_second_time(monkeypatch: pytest.MonkeyPatch) -> None:
+    client = connect(_settings(monkeypatch, VY_STATE_URL="redis://127.0.0.1:6379"))
+    retry = _options(client)["retry"]
+    assert isinstance(retry, Retry)
+    assert retry.get_retries() == 0
+
+
+async def test_a_claim_whose_answer_is_lost_is_unavailable_and_not_a_duplicate(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async with serve_lossy_store() as server:
+        settings = _settings(monkeypatch, VY_STATE_URL=f"redis://127.0.0.1:{server.port}")
+        store = RedisStore(connect(settings), Keys("vy", CLIENT_ID), ttl_seconds=60)
+        server.lose_next_answer = True
+        assert await store.claim(CHAT, MESSAGE) is ClaimResult.UNAVAILABLE
+        # The key is set and the claim was sent once: sent again, it would have found its own
+        # key and read it as another pod's.
+        assert (len(server.keys), server.sets) == (1, 1)
+        await store.close()
+
+
+async def test_the_pod_that_lost_the_answer_handles_the_request_and_no_other_pod_does(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async with serve_lossy_store() as server:
+        settings = _settings(monkeypatch, VY_STATE_URL=f"redis://127.0.0.1:{server.port}")
+        keys = Keys("vy", CLIENT_ID)
+        shared = RedisStore(connect(settings), keys, ttl_seconds=60)
+        this_pod, counts = _fallback(shared)
+        server.lose_next_answer = True
+        assert await this_pod.claim(CHAT, MESSAGE) is ClaimResult.CLAIMED
+        assert counts.value("store_fallbacks", operation="claim") == 1
+        other = RedisStore(connect(settings), keys, ttl_seconds=60)
+        other_pod, _ = _fallback(other)
+        assert await other_pod.claim(CHAT, MESSAGE) is ClaimResult.ALREADY_CLAIMED
+        await shared.close()
+        await other.close()
+
+
+async def test_a_connection_the_store_closed_while_idle_is_replaced_without_a_failure(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async with serve_lossy_store() as server:
+        settings = _settings(monkeypatch, VY_STATE_URL=f"redis://127.0.0.1:{server.port}")
+        store = RedisStore(connect(settings), Keys("vy", CLIENT_ID), ttl_seconds=60)
+        server.close_after_answer = True
+        assert await store.claim(CHAT, "1") is ClaimResult.CLAIMED
+        await asyncio.sleep(0.05)  # the close reaches the idle connection
+        assert await store.claim(CHAT, "2") is ClaimResult.CLAIMED
+        assert (server.connections, server.sets) == (2, 2)
+        await store.close()
 
 
 # --- the fallback
@@ -163,6 +233,20 @@ async def test_the_store_coming_back_is_logged_once(log: CapturedLog) -> None:
     await store.claim(CHAT, "3")
     await store.claim(CHAT, "4")
     assert [line["state"] for line in log.events("store")] == ["unavailable", "ok"]
+    assert store.state == "ok"
+
+
+async def test_a_message_handled_during_an_outage_is_not_handled_again_after_it() -> None:
+    server = fakeredis.FakeServer()
+    keys = Keys("vy", CLIENT_ID)
+    shared = RedisStore(fakeredis.FakeAsyncRedis(server=server), keys, ttl_seconds=60)
+    store, _ = _fallback(shared)
+    store._shared = RedisStore(_Down(), keys, ttl_seconds=60)  # pyright: ignore[reportPrivateUsage]  # the outage
+    assert await store.claim(CHAT, MESSAGE) is ClaimResult.CLAIMED
+    store._shared = shared  # pyright: ignore[reportPrivateUsage]  # and its end
+    # The shared store never heard of the message, and grants it. The pod remembers.
+    assert await store.claim(CHAT, MESSAGE) is ClaimResult.ALREADY_CLAIMED
+    assert await store.claim(CHAT, "another") is ClaimResult.CLAIMED
     assert store.state == "ok"
 
 

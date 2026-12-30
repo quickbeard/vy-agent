@@ -33,6 +33,7 @@ _HOST_NAME = re.compile(
     r"[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*"
 )
 _LOOPBACK_NAMES = {"localhost"}
+_GUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 
 
 class SettingsError(Exception):
@@ -137,6 +138,12 @@ class Settings(BaseSettings):
     def _comma_separated(cls, value: object) -> object:
         return _split(value)
 
+    @field_validator("client_id", "tenant_id", mode="before")
+    @classmethod
+    def _in_lower_case(cls, value: object) -> object:
+        # Vy compares these with what an activity and a token carry, which is lower case.
+        return value.strip().lower() if isinstance(value, str) else value
+
     @property
     def local_mode(self) -> bool:
         """No bot credentials at all: unauthenticated, on loopback only (FR-018)."""
@@ -209,6 +216,9 @@ def _check_state_url(settings: Settings, lines: list[str]) -> None:
     if parts.query or parts.fragment or "?" in url or "#" in url:
         # The client reads options from a query string, and they override Vy's (FR-024).
         lines.append("VY_STATE_URL: must carry no query string or fragment")
+    database = parts.path.removeprefix("/")
+    if database and not (database.isascii() and database.isdigit()):
+        lines.append("VY_STATE_URL: must end with no path, or with a database's number")
     if not is_loopback(host):
         if parts.scheme != "rediss":
             lines.append("VY_STATE_URL: must use rediss:// except to a loopback host")
@@ -231,6 +241,13 @@ def _check(settings: Settings) -> list[str]:
             for field, value in credentials.items()
             if not value
         )
+    # The sign-in service takes a tenant by its domain name as well, and Vy would sign in. The
+    # tenant check compares this setting with the ID every activity carries, and would refuse
+    # them all: a deployment that looks healthy and answers nothing.
+    if settings.tenant_id and not _GUID.fullmatch(settings.tenant_id):
+        lines.append("VY_TENANT_ID: must be the tenant's ID, a GUID, and not its domain name")
+    if settings.client_id and not _GUID.fullmatch(settings.client_id):
+        lines.append("VY_CLIENT_ID: must be the application's ID, a GUID")
 
     if settings.local_mode:
         if settings.production:

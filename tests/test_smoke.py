@@ -1,20 +1,27 @@
 """The entry point: `vy-agent` and its subcommands."""
 
 import json
+import os
+import sys
+import threading
 
 import pytest
 
+from vy_agent import __main__ as entry
 from vy_agent.__main__ import main
 from vy_agent.pod import new_pod_id
+from vy_agent.settings import Settings
 
 
 @pytest.fixture(autouse=True)
 def clean_environment(monkeypatch: pytest.MonkeyPatch) -> None:
-    import os
-
     for name in list(os.environ):
         if name.startswith("VY_"):
             monkeypatch.delenv(name)
+    # Vy installs its exception hooks when it starts; Python's own go back after each test.
+    monkeypatch.setattr(sys, "excepthook", sys.excepthook)
+    monkeypatch.setattr(threading, "excepthook", threading.excepthook)
+    monkeypatch.setattr(sys, "unraisablehook", sys.unraisablehook)
 
 
 def _events(text: str) -> list[dict[str, object]]:
@@ -57,6 +64,39 @@ def test_an_environment_vy_does_not_know_stops_it(
     monkeypatch.setenv("VY_ENVIRONMENT", "prod")
     assert main([], env_file=None) == 2
     assert "VY_ENVIRONMENT: must be development, staging or production" in capsys.readouterr().err
+
+
+def test_the_log_and_the_hooks_are_ready_before_the_settings_are_read(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # The lines that read the settings hold every secret. An exception there that nothing
+    # handled must find Vy's hook and not Python's, which prints the message.
+    marker = "made-up-secret-9d2c"
+    pythons_own = sys.excepthook
+
+    def fail(env_file: str | None) -> Settings:
+        del env_file
+        assert sys.excepthook is not pythons_own
+        raise RuntimeError(f"could not read {marker}")
+
+    monkeypatch.setattr(entry, "load_settings", fail)
+    with pytest.raises(RuntimeError) as caught:
+        main([], env_file=None)
+    sys.excepthook(RuntimeError, caught.value, caught.value.__traceback__)
+    captured = capsys.readouterr()
+    (line,) = _events(captured.out)
+    assert (line["event"], line["error"]) == ("unhandled", "RuntimeError")
+    assert "pod" in line
+    assert marker not in captured.out + captured.err
+
+
+def test_vy_starts_with_no_key_log_in_its_environment(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("SSLKEYLOGFILE", "/nonexistent/keys.log")
+    assert main([], env_file=None) == 0
+    assert "SSLKEYLOGFILE" not in os.environ
+    assert "starting" in capsys.readouterr().out
 
 
 @pytest.mark.parametrize("command", [["probe", "ready"], ["manifest"]])

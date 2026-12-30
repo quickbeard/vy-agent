@@ -6,6 +6,13 @@ Vy writes one JSON line for each event to standard output, and keeps counts in t
 
 A line may carry only these fields. A field outside the list fails the tests and is dropped at run time.
 
+Every field has a form as well, and a value that has not its field's form is treated as a field outside the list: a listed field handed the wrong variable must not carry what a person typed. No form has room for white space, so none holds a sentence.
+
+- An ID is printable characters with no white space, at most 256.
+- A name from a fixed set, such as an outcome, a state, a role, a region or a command's name, is a lower-case word of letters, digits and underscores, at most 40.
+- An activity's type is letters, digits, dots, hyphens, underscores and slashes, at most 60. A setting is its `VY_` name.
+- A time, a duration, a count or a code is a number, and `forced` and `has_mentions` are true or false.
+
 | Field | Meaning |
 |---|---|
 | `at`, `level`, `event` | when, how serious, and which event |
@@ -24,6 +31,7 @@ A line may carry only these fields. A field outside the list fails the tests and
 | `fields`, `has_mentions` | for a `messageUpdate` outside production: the names of the fields it carries, and whether it has mention entities (FR-062) |
 | `logger`, `where` | in a line for a library's error or for an exception nothing handled: the library's logger name, and the module and line the exception was raised at. Never a message |
 | `counts` | in a `counts` line: each count by its name and labels, with its number |
+| `withheld` | at run time, the names of the fields this line lost because they were outside the list or their values had not their form, so that a line without its conversation is not a puzzle. Names only, never a value |
 
 ## Events
 
@@ -45,14 +53,14 @@ A line may carry only these fields. A field outside the list fails the tests and
 | `held`, `released`, `held_lost` | socket path: an activity held for a ready frame, by ID (FR-053) | all |
 | `standby`, `handover`, `stop_ended` | socket path: standing by, each step of a handover, and how a stop ended (FR-058) | all |
 | `counts` | the counts below, at an interval and at stop | all |
-| `library_error` | an error a library logged: its logger's name and the exception's type, and nothing of its message. What a library logs below an error is not written (R18) | all |
+| `library_error` | an error a library logged: its logger's name, the exception's type and the place it was raised, and nothing of its message. What a library logs below an error is not written (R18) | all |
 | `unhandled` | an exception nothing handled: its type and the place it was raised (R18) | all |
 
 A message that is not addressed to Vy has no line in `production`, and outside it only its `arrived` line (FR-005).
 
 ## Counts
 
-Each is a number since the pod started, by the labels shown. No label is an ID: a label's value is a short word of letters, digits, dots, hyphens and underscores, and a value of any other form is refused. In a `counts` line a count is written as its name and its labels, such as `dropped{reason=unaddressed,type=message}`.
+Each is a number since the pod started, by the labels shown. No label is an ID. A label whose values are listed here, or in [data-model.md](../data-model.md) for an admission and an outcome, takes those and no other; anything else is refused, which fails a test and is not counted at run time. Every other label has a form that an ID does not fit, since Teams' IDs carry a colon, a hyphen or an upper-case letter, or are all digits: an activity's type is letters; a command, a cause, a region, a kind and an operation are each a lower-case word of letters, digits and underscores; an error is an exception's type; a status is three digits or a lower-case word. A value without its label's form fails a test and is counted as `other` at run time, since an activity's type comes off the wire. Such a label takes at most 50 different values in a pod's life, and any further value is counted as `other`, so the table can't grow without end. In a `counts` line a count is written as its name and its labels, such as `dropped{reason=unaddressed,type=message}`.
 
 | Count | Labels | Requirement |
 |---|---|---|

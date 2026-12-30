@@ -297,6 +297,59 @@ def test_a_store_on_loopback_needs_neither_tls_nor_credentials(
     assert load(monkeypatch, VY_STATE_URL=url).state_url.get_secret_value() == url
 
 
+@pytest.mark.parametrize("url", ["redis://127.0.0.1:6379/cache", "redis://127.0.0.1/0/1"])
+def test_the_stores_address_ends_with_no_path_or_a_databases_number(
+    monkeypatch: pytest.MonkeyPatch, url: str
+) -> None:
+    # The client's database is a number. Any other path would pass here and fail where the
+    # client is built, with no setting named.
+    lines = refused(monkeypatch, VY_STATE_URL=url)
+    assert lines == ["VY_STATE_URL: must end with no path, or with a database's number"]
+
+
+@pytest.mark.parametrize("url", ["redis://127.0.0.1:6379", "redis://127.0.0.1/", "redis://[::1]/3"])
+def test_the_stores_address_may_name_a_database(monkeypatch: pytest.MonkeyPatch, url: str) -> None:
+    assert load(monkeypatch, VY_STATE_URL=url).state_url.get_secret_value() == url
+
+
+# --- the bot's two IDs
+
+
+@pytest.mark.parametrize(
+    "tenant", ["contoso.example", "common", "2222-2222", "{22222222-2222-2222-2222-222222222222}"]
+)
+def test_the_tenant_is_its_id_and_not_its_domain_name(
+    monkeypatch: pytest.MonkeyPatch, tenant: str
+) -> None:
+    # The sign-in service takes a domain name, so Vy would sign in, and then refuse every
+    # activity, whose tenant is an ID.
+    lines = refused(
+        monkeypatch, **{**BOT, "VY_ALLOWED_CONVERSATIONS": CHAT, "VY_TENANT_ID": tenant}
+    )
+    assert lines == ["VY_TENANT_ID: must be the tenant's ID, a GUID, and not its domain name"]
+
+
+def test_the_application_is_its_id(monkeypatch: pytest.MonkeyPatch) -> None:
+    lines = refused(
+        monkeypatch, **{**BOT, "VY_ALLOWED_CONVERSATIONS": CHAT, "VY_CLIENT_ID": "vy-dev-bot"}
+    )
+    assert lines == ["VY_CLIENT_ID: must be the application's ID, a GUID"]
+
+
+def test_the_two_ids_are_read_in_lower_case(monkeypatch: pytest.MonkeyPatch) -> None:
+    settings = load(
+        monkeypatch,
+        **{
+            **BOT,
+            "VY_ALLOWED_CONVERSATIONS": CHAT,
+            "VY_CLIENT_ID": " AAAAAAAA-1111-1111-1111-11111111AAAA ",
+            "VY_TENANT_ID": "BBBBBBBB-2222-2222-2222-22222222BBBB",
+        },
+    )
+    assert settings.client_id == "aaaaaaaa-1111-1111-1111-11111111aaaa"
+    assert settings.tenant_id == "bbbbbbbb-2222-2222-2222-22222222bbbb"
+
+
 def test_the_stores_authority_must_be_a_file(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

@@ -7,6 +7,7 @@ store holds: digests, and no content.
 """
 
 import time
+from collections import OrderedDict
 from collections.abc import Callable
 
 from vy_agent.core.ports import ClaimResult
@@ -26,17 +27,19 @@ class LocalStore:
         self._ttl = ttl_seconds
         self._max = max_claims
         self._clock = clock
-        # A digest and when its claim ends, oldest first: a dict keeps the order of insertion.
-        self._claims: dict[str, float] = {}
+        # A digest and when its claim ends, oldest first. An ordered dict gives up its first item
+        # in one step however many went before it; a plain dict searches past each one deleted.
+        self._claims: OrderedDict[str, float] = OrderedDict()
 
     def __len__(self) -> int:
         return len(self._claims)
 
     def _forget_expired(self, now: float) -> None:
-        for digest, ends in list(self._claims.items()):
-            if ends > now:
+        while self._claims:
+            oldest = next(iter(self._claims))
+            if self._claims[oldest] > now:
                 break  # every later one was claimed later, and ends later
-            del self._claims[digest]
+            del self._claims[oldest]
 
     def remember(self, conversation_id: str, activity_id: str) -> bool:
         """Records a claim. Returns whether it was new."""
@@ -46,7 +49,7 @@ class LocalStore:
         if digest in self._claims:
             return False
         while len(self._claims) >= self._max:
-            del self._claims[next(iter(self._claims))]  # the oldest gives way
+            self._claims.popitem(last=False)  # the oldest gives way
         self._claims[digest] = now + self._ttl
         return True
 

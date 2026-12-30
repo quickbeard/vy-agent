@@ -20,7 +20,7 @@ import asyncio
 import socket
 import time
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -48,7 +48,12 @@ READ_SECONDS = 8.0
 FETCH_SECONDS = (
     20.0  # one fetch, which may be several calls: the tenant's configuration, then the token
 )
-RENEW_BEFORE_SECONDS = 600.0  # a token is renewed this long before it expires
+# A token is renewed this long before it expires, or at half its life where that is sooner, and
+# never sooner than a minute after it was fetched. A tenant may give tokens that last ten minutes,
+# and a fixed ten minutes ahead would make such a token due the moment it arrived: Vy would fetch
+# without a pause, its secret in every call, until the sign-in service throttled it.
+RENEW_BEFORE_SECONDS = 600.0
+RENEW_NO_SOONER_SECONDS = 60.0
 USABLE_FOR_SECONDS = 60.0  # and is not handed out with less than this left
 RETRY_SECONDS = 30.0
 
@@ -98,8 +103,9 @@ class SignInSession(requests.Session):
 
 @dataclass(frozen=True, slots=True)
 class _Held:
-    token: str
+    token: str = field(repr=False)
     expires_at: float
+    renew_at: float
 
 
 # What builds the HTTP session and, on it, the MSAL client: functions, so that a test can give
@@ -211,7 +217,10 @@ class SignIn:
         )
         self._events.emit("token", state="fetched", seconds=seconds)
         self._became("ok")
-        held = _Held(token, self._clock() + expires_in)
+        now = self._clock()
+        ahead = min(RENEW_BEFORE_SECONDS, expires_in / 2)
+        renew_at = max(now + expires_in - ahead, now + RENEW_NO_SOONER_SECONDS)
+        held = _Held(token, expires_at=now + expires_in, renew_at=renew_at)
         self._held[scope] = held
         return held
 
@@ -237,8 +246,8 @@ class SignIn:
         """Seconds until the first held token is due for renewal."""
         if not self._held:
             return RETRY_SECONDS
-        soonest = min(held.expires_at for held in self._held.values())
-        return max(soonest - RENEW_BEFORE_SECONDS - self._clock(), 0.0)
+        soonest = min(held.renew_at for held in self._held.values())
+        return max(soonest - self._clock(), 0.0)
 
     async def keep_fresh(self, sleep: Callable[[float], Any] = asyncio.sleep) -> None:
         """Renews each held token ahead of its expiry, until cancelled. A renewal that fails is
@@ -247,7 +256,7 @@ class SignIn:
             await sleep(self._renew_in())
             failed = False
             for scope, held in list(self._held.items()):
-                if held.expires_at - RENEW_BEFORE_SECONDS <= self._clock():
+                if held.renew_at <= self._clock():
                     try:
                         async with self._fetching:
                             await self._fetch(scope)

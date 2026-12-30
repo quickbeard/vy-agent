@@ -6,6 +6,11 @@ Nothing Vy logs may hold a message's text, a name, an email address, a token or 
 field outside the list is dropped when Vy runs and fails the tests, so that a new field is a
 reviewed change to the list.
 
+A name on the list is not enough: a listed field could still be handed the wrong variable. So
+every field has a form as well, an ID's, a word's, a number's, and no form has room for white
+space. A value that does not fit is dropped like a field outside the list, and the line says
+which fields it lost, in `withheld`, so that a line with no conversation on it is not a puzzle.
+
 Vy writes its own lines through `emit`. Everything that reaches Python's own `logging` is a
 library's, the copied socket-mode transport included, whose loggers carry Vy's package name
 because its files sit in Vy's package. A library's message can quote the input it refused, so only
@@ -39,6 +44,7 @@ FIELDS = frozenset(
         *("count", "frames", "longest_s", "seconds"),
         *("fields", "has_mentions"),
         *("logger", "where", "counts"),
+        "withheld",
     }
 )
 
@@ -47,31 +53,76 @@ _TYPE_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_.]{0,119}")
 _WORD = re.compile(r"[a-z][a-z0-9_]{0,39}")
 _LOGGER = re.compile(r"[A-Za-z0-9_.]{1,120}")
 _WHERE = re.compile(r"[A-Za-z0-9_.]{1,120}:\d{1,7}")
-# Fields whose values have a form of their own, so that none can carry free text.
-_FORMS = {"host": _HOST, "error": _TYPE_NAME, "cause": _WORD, "logger": _LOGGER, "where": _WHERE}
+# An opaque ID: printable characters and no white space, so not a sentence.
+_ID = re.compile(r"[\x21-\x7e]{1,256}")
+_AT = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d{1,9})?Z")
+_POD = re.compile(r"[A-Za-z0-9._-]{1,120}")
+_SETTING = re.compile(r"VY_[A-Z0-9_]{1,60}")
+_ACTIVITY_TYPE = re.compile(r"[A-Za-z][A-Za-z0-9_/.-]{0,59}")
+_FIELD_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_.]{0,59}")
+_COUNT = re.compile(r"[a-z][a-z_]{0,59}(\{[A-Za-z0-9_.,=-]{1,240}\})?")
+
+# The form of each field that is text. None has room for white space.
+_FORMS: Mapping[str, re.Pattern[str]] = {
+    "at": _AT,
+    "pod": _POD,
+    **dict.fromkeys(("level", "event"), _WORD),
+    **dict.fromkeys(
+        ("activity", "conversation", "requester", "envelope", "connection", "taker"), _ID
+    ),
+    "type": _ACTIVITY_TYPE,
+    **dict.fromkeys(("outcome", "command", "role", "stop", "state", "region", "cause"), _WORD),
+    "error": _TYPE_NAME,
+    "setting": _SETTING,
+    "host": _HOST,
+    "logger": _LOGGER,
+    "where": _WHERE,
+}
+_NUMBERS = frozenset(
+    {
+        *("ack_ms", "reply_ms", "delay_ms", "silent_s", "waited_s"),
+        *("code", "count", "frames", "longest_s", "seconds"),
+    }
+)
+_FLAGS = frozenset({"forced", "has_mentions"})
+# Fields that are a list of names: the fields an update carried, and the fields a line lost.
+_NAMES = frozenset({"fields", "withheld"})
+_MOST_NAMES = 50
 
 
 class UnlistedFieldError(Exception):
     """A log line was given a field, or a value, that the contract does not list."""
 
 
+def _is_number(value: object) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
 def _allowed(name: str, value: object) -> bool:
-    if name not in FIELDS:
-        return False
+    """Whether a field is on the list and its value has the field's form."""
     if name in _FORMS:
         return isinstance(value, str) and _FORMS[name].fullmatch(value) is not None
-    if name == "fields":
-        return isinstance(value, (list, tuple)) and all(isinstance(item, str) for item in value)
+    if name in _NUMBERS:
+        return _is_number(value)
+    if name in _FLAGS:
+        return isinstance(value, bool)
+    if name in _NAMES:
+        return (
+            isinstance(value, (list, tuple))
+            and len(value) <= _MOST_NAMES
+            and all(isinstance(item, str) and _FIELD_NAME.fullmatch(item) for item in value)
+        )
     if name == "counts":
         return isinstance(value, Mapping) and all(
-            isinstance(key, str) and isinstance(number, (int, float))
+            isinstance(key, str) and _COUNT.fullmatch(key) and _is_number(number)
             for key, number in value.items()
         )
-    return value is None or isinstance(value, (str, int, float, bool))
+    return False
 
 
 class _OnlyListedFields:
-    """Keeps a line's listed fields. In strict mode, as the tests run it, any other raises."""
+    """Keeps a line's listed fields whose values have their form, and names the rest in
+    `withheld`. In strict mode, as the tests run it, any other field or value raises."""
 
     def __init__(self, *, strict: bool) -> None:
         self.strict = strict
@@ -79,12 +130,33 @@ class _OnlyListedFields:
     def __call__(self, logger: WrappedLogger, method: str, event: EventDict) -> EventDict:
         del logger, method
         kept: EventDict = {}
+        withheld: set[str] = set()
         for name, value in event.items():
             if _allowed(name, value):
                 kept[name] = value
             elif self.strict:
                 raise UnlistedFieldError(name)
+            else:
+                # A field's name comes from Vy's code. One that is not a plain word is not shown.
+                withheld.add(name if _WORD.fullmatch(name) else "other")
+        if withheld:
+            kept["withheld"] = sorted(withheld)[:_MOST_NAMES]
         return kept
+
+
+class _WithPod:
+    """Puts the pod's ID on every line. It is one value for the whole process, so it is not kept
+    in a context variable: a thread that was not started from the event loop begins with an
+    empty context, and its lines would have no pod."""
+
+    def __init__(self, pod: str | None) -> None:
+        self._pod = pod
+
+    def __call__(self, logger: WrappedLogger, method: str, event: EventDict) -> EventDict:
+        del logger, method
+        if self._pod is not None:
+            event.setdefault("pod", self._pod)
+        return event
 
 
 def _ordered(logger: WrappedLogger, method: str, event: EventDict) -> EventDict:
@@ -108,10 +180,12 @@ def where_raised(trace: types.TracebackType | None) -> str | None:
 
 
 class _LibraryErrors(logging.Handler):
-    """A library's error as one line: its logger's name and the exception's type, no message."""
+    """A library's error as one line: its logger's name, the exception's type and the place it
+    was raised, no message."""
 
     def emit(self, record: logging.LogRecord) -> None:
         error = record.exc_info[1] if record.exc_info else None
+        trace = record.exc_info[2] if record.exc_info else None
         # A line that can't be written must not reach the library that logged: it would fail
         # the library's own work, and `logging` would print the record, message and all.
         with contextlib.suppress(Exception):
@@ -120,6 +194,7 @@ class _LibraryErrors(logging.Handler):
                 level="error",
                 logger=record.name if _LOGGER.fullmatch(record.name) else None,
                 error=type(error).__name__ if error is not None else None,
+                where=where_raised(trace),
             )
 
 
@@ -139,6 +214,7 @@ def configure_logging(
     structlog.configure(
         processors=[
             structlog.contextvars.merge_contextvars,
+            _WithPod(pod),
             structlog.processors.add_log_level,
             structlog.processors.TimeStamper(fmt="iso", utc=True, key="at"),
             _OnlyListedFields(strict=strict),
@@ -151,8 +227,6 @@ def configure_logging(
         logger_factory=structlog.WriteLoggerFactory(file=stream or sys.stdout),
         cache_logger_on_first_use=False,
     )
-    if pod is not None:
-        structlog.contextvars.bind_contextvars(pod=pod)
 
     root = logging.getLogger()
     for handler in list(root.handlers):
@@ -180,28 +254,35 @@ def emit(event: str, *, level: str = "info", **fields: object) -> None:
 
 def install_exception_hooks() -> None:
     """Writes an exception nothing handled as its type and place: in the main thread, in any
-    other, and where Python could not raise it at all."""
+    other, and where Python could not raise it at all.
+
+    A hook must not fail. When one does, Python prints the exception the hook was given, with
+    its message, which is what the hook is there to keep out. So a line that can't be written,
+    as when the log's pipe has closed, is given up.
+    """
+
+    def write(kind: type[BaseException] | None, trace: types.TracebackType | None) -> None:
+        with contextlib.suppress(Exception):
+            emit(
+                "unhandled",
+                level="error",
+                error=kind.__name__ if kind is not None else None,
+                where=where_raised(trace),
+            )
 
     def unhandled(
         kind: type[BaseException], error: BaseException, trace: types.TracebackType | None
     ) -> None:
         del error
-        if issubclass(kind, KeyboardInterrupt):
-            return
-        emit("unhandled", level="error", error=kind.__name__, where=where_raised(trace))
+        if not issubclass(kind, KeyboardInterrupt):
+            write(kind, trace)
 
     def unhandled_in_thread(args: threading.ExceptHookArgs) -> None:
-        emit(
-            "unhandled",
-            level="error",
-            error=args.exc_type.__name__,
-            where=where_raised(args.exc_traceback),
-        )
+        write(args.exc_type, args.exc_traceback)
 
     def unraisable(args: Any) -> None:
         # An exception Python could not raise, as in a finalizer: by default its message is printed.
-        kind = args.exc_type.__name__ if args.exc_type is not None else None
-        emit("unhandled", level="error", error=kind, where=where_raised(args.exc_traceback))
+        write(args.exc_type, args.exc_traceback)
 
     sys.excepthook = unhandled
     threading.excepthook = unhandled_in_thread

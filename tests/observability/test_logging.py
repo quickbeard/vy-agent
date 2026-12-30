@@ -59,13 +59,42 @@ def test_a_field_outside_the_list_fails_a_test(field: str) -> None:
         ("logger", "some logger " + MARKER),
         ("activity", {"nested": MARKER}),
         ("fields", [MARKER, 3]),
+        ("fields", ["two words"]),
         ("counts", {"requests": MARKER}),
+        ("counts", {"two words": 1}),
+        # A listed field handed the wrong variable: what a person typed.
+        ("command", "please summarise " + MARKER),
+        ("command", "Summarise"),
+        ("conversation", "the chat about " + MARKER),
+        ("requester", "A Person"),
+        ("outcome", "handled, mostly"),
+        ("state", "On"),
+        ("type", "message " + MARKER),
+        ("setting", "the secret is " + MARKER),
+        ("setting", "CLIENT_SECRET"),
+        ("activity", "x" * 257),
+        ("ack_ms", "3"),
+        ("ack_ms", True),
+        ("forced", "yes"),
+        ("pod", "a pod " + MARKER),
     ],
 )
 def test_a_value_of_the_wrong_form_fails_a_test(field: str, value: object) -> None:
     fields: dict[str, Any] = {field: value}
     with pytest.raises(UnlistedFieldError):
         emit("request", **fields)
+
+
+def test_every_field_on_the_list_has_a_form() -> None:
+    # No field takes any text at all: a sentence fits none of them.
+    # (`at`, `level` and `event` are the log's own to fill in.)
+    sentence = "what a person typed"
+    for field in FIELDS - {"at", "level", "event"}:
+        fields: dict[str, Any] = {field: sentence}
+        with pytest.raises(UnlistedFieldError):
+            emit("request", **fields)
+    with pytest.raises(UnlistedFieldError):
+        emit(sentence)
 
 
 def test_at_run_time_an_unlisted_field_is_dropped_and_the_line_is_kept() -> None:
@@ -78,6 +107,41 @@ def test_at_run_time_an_unlisted_field_is_dropped_and_the_line_is_kept() -> None
     assert "text" not in line
     assert "host" not in line
     assert MARKER not in stream.getvalue()
+
+
+def test_a_line_names_the_fields_it_lost() -> None:
+    stream = io.StringIO()
+    configure_logging(pod="pod-1", stream=stream)
+    fields: dict[str, Any] = {
+        "conversation": "a chat " + MARKER,
+        "command": "two words",
+        "text": MARKER,
+        "not a name " + MARKER: 1,
+    }
+    emit("request", activity="1", **fields)
+    line = json.loads(stream.getvalue())
+    assert line["withheld"] == ["command", "conversation", "other", "text"]
+    assert line["activity"] == "1"
+    assert MARKER not in stream.getvalue()
+
+
+def test_a_line_that_lost_nothing_says_nothing_of_it(log: CapturedLog) -> None:
+    emit("request", activity="1")
+    assert "withheld" not in log.lines[0]
+
+
+def test_the_ids_teams_gives_fit_their_fields(log: CapturedLog) -> None:
+    emit(
+        "request",
+        conversation="19:0123456789abcdef0123456789abcdef@thread.tacv2;messageid=1798150291475",
+        requester="29:1abcDEF-user_id-with:colon",
+        activity="1798150291475",
+        type="conversationUpdate",
+        command="echo",
+        outcome="handled",
+    )
+    assert "withheld" not in log.lines[0]
+    assert len(log.lines[0]) == 10
 
 
 def test_the_level_decides_what_is_written() -> None:
@@ -106,6 +170,7 @@ def test_a_librarys_error_keeps_its_loggers_name_and_the_exceptions_type(log: Ca
     assert line["logger"] == "some_library.client"
     assert line["error"] == "ValueError"
     assert line["level"] == "error"
+    assert str(line["where"]).startswith("tests.observability.test_logging:")
     assert MARKER not in log.text
 
 
@@ -184,7 +249,38 @@ def test_an_unhandled_exception_in_a_thread_is_written_the_same_way(log: Capture
     thread.join()
     (line,) = log.events("unhandled")
     assert line["error"] == "KeyError"
+    # A plain thread starts with an empty context, and the line still says which pod.
+    assert line["pod"] == "test-pod"
     assert MARKER not in log.text
+
+
+@pytest.mark.usefixtures("hooks")
+def test_a_hook_that_can_not_write_prints_nothing_of_what_it_was_hiding(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # When a hook raises, Python prints the exception the hook was given, message and all.
+    closed = io.StringIO()
+    configure_logging(stream=closed, strict=True)
+    closed.close()
+    try:
+        raise RuntimeError(f"could not parse {MARKER}")
+    except RuntimeError as error:
+        sys.excepthook(type(error), error, error.__traceback__)
+
+    def fail() -> None:
+        raise KeyError(MARKER)
+
+    thread = threading.Thread(target=fail)
+    thread.start()
+    thread.join()
+
+    class Finalized:
+        def __del__(self) -> None:
+            raise ValueError(f"could not release {MARKER}")
+
+    Finalized()
+    captured = capsys.readouterr()
+    assert MARKER not in captured.err + captured.out
 
 
 @pytest.mark.usefixtures("hooks")

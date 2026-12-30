@@ -145,7 +145,7 @@ tests/
 ├── outbound/
 ├── state/                   # one contract suite, run against both stores
 ├── guards/
-├── standins/                # Teams' socket service, the reply service, signing keys, a TLS host, the silent proxy
+├── standins/                # Teams' socket service, the reply service, signing keys, a TLS host, the silent proxy, a store that loses an answer
 ├── test_settings.py         # FR-023 and every rule of the settings contract
 ├── test_startup.py          # the refusals to start
 ├── test_health.py           # FR-027, FR-038

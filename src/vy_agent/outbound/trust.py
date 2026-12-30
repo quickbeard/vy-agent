@@ -12,8 +12,10 @@ another matter: it is reported, and it holds a pod back only when the pod needs 
 
 import asyncio
 import functools
+import os
 import socket
 import ssl
+import sys
 from dataclasses import dataclass
 
 import certifi
@@ -31,10 +33,22 @@ class UntrustedCertificateError(Exception):
         self.host = host
 
 
+def forget_key_log() -> None:
+    """Takes `SSLKEYLOGFILE` out of this process's environment.
+
+    It is not a trust setting, and a TLS context reads it all the same: with it set, the context
+    writes every session's keys to the file it names, and whoever reads that file reads what Vy
+    sent, its credentials included. Vy calls this at start and before it builds a context, so
+    that a client whose context Vy does not build, the store's, finds no such variable either.
+    """
+    os.environ.pop("SSLKEYLOGFILE", None)
+
+
 @functools.cache
 def tls_context() -> ssl.SSLContext:
     """The one TLS context of Vy's clients for Microsoft's hosts: the bundled authorities and no
     others. Given a file, Python loads neither the system's store nor what `SSL_CERT_FILE` names."""
+    forget_key_log()
     return ssl.create_default_context(cafile=certifi.where())
 
 
@@ -42,7 +56,10 @@ def keepalive_options() -> list[tuple[int, int, int]]:
     """Socket options that make the system notice a connection that died without a word
     (research note, finding 1), as far as the platform has them."""
     options = [(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)]
-    for name, value in (("TCP_KEEPIDLE", 20), ("TCP_KEEPINTVL", 10), ("TCP_KEEPCNT", 2)):
+    # macOS has the idle time under another name. Without it a connection there is first probed
+    # after the system's two hours.
+    idle = "TCP_KEEPALIVE" if sys.platform == "darwin" else "TCP_KEEPIDLE"
+    for name, value in ((idle, 20), ("TCP_KEEPINTVL", 10), ("TCP_KEEPCNT", 2)):
         constant = getattr(socket, name, None)
         if constant is not None:
             options.append((socket.IPPROTO_TCP, constant, value))

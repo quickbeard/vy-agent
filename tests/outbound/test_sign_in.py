@@ -274,6 +274,34 @@ async def test_a_token_is_renewed_ten_minutes_before_it_expires(made: Made) -> N
     assert sleeps[1] == 3000.0
 
 
+@pytest.mark.parametrize(("lifetime", "pause"), [(600, 300.0), (300, 150.0), (90, 60.0)])
+async def test_a_short_lived_token_is_renewed_with_a_pause_between_fetches(
+    made: Made, lifetime: int, pause: float
+) -> None:
+    # A tenant may give tokens that last ten minutes. Renewed a fixed ten minutes ahead, such a
+    # token is due the moment it arrives, and Vy would fetch without a pause.
+    made.service.expires_in = lifetime
+    await made.sign_in.start()
+    sleeps: list[float] = []
+
+    async def sleep(seconds: float) -> None:
+        sleeps.append(seconds)
+        if len(sleeps) == 3:
+            raise asyncio.CancelledError
+        made.now[0] += seconds
+
+    with pytest.raises(asyncio.CancelledError):
+        await made.sign_in.keep_fresh(sleep)
+    assert sleeps == [pause, pause, pause]
+    assert made.service.issued == 3
+
+
+async def test_a_held_token_is_not_in_what_the_sign_in_shows_of_itself(made: Made) -> None:
+    await made.sign_in.start()
+    assert await made.sign_in.token(BOT_SCOPE) == "token-1-for-api.botframework.com"
+    assert "token-1" not in repr(vars(made.sign_in))
+
+
 async def test_with_no_token_yet_renewal_waits_and_tries_again(made: Made) -> None:
     assert made.sign_in._renew_in() == 30.0  # pyright: ignore[reportPrivateUsage]  # the wait under test
 

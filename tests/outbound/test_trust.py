@@ -1,7 +1,9 @@
 """The TLS context of Vy's clients, and the check at start (FR-020, R7)."""
 
+import os
 import socket
 import ssl
+import sys
 from pathlib import Path
 
 import certifi
@@ -14,6 +16,7 @@ from vy_agent.outbound.trust import (
     UntrustedCertificateError,
     check_host,
     check_hosts,
+    forget_key_log,
     keepalive_options,
     set_keepalive,
     tls_context,
@@ -39,6 +42,46 @@ def test_the_context_holds_the_bundled_authorities_and_verifies() -> None:
     assert context.cert_store_stats() == bundled
     assert bundled["x509_ca"] > 50
     assert tls_context() is context
+
+
+def test_no_session_keys_are_written_whatever_the_environment_asks(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # Not a trust setting, and a TLS context reads it all the same: with it set, every
+    # session's keys go to the file it names.
+    key_log = tmp_path / "keys.log"
+    monkeypatch.setenv("SSLKEYLOGFILE", str(key_log))
+    tls_context.cache_clear()
+    try:
+        context = tls_context()
+        assert context.keylog_filename is None
+        assert "SSLKEYLOGFILE" not in os.environ
+        assert ssl.create_default_context().keylog_filename is None  # any later context
+        assert not key_log.exists()
+    finally:
+        tls_context.cache_clear()
+
+
+def test_forgetting_the_key_log_twice_is_no_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("SSLKEYLOGFILE", "/nonexistent/keys.log")
+    forget_key_log()
+    forget_key_log()
+    assert "SSLKEYLOGFILE" not in os.environ
+
+
+def test_the_idle_time_has_macos_own_name_there(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(sys, "platform", "darwin")
+    monkeypatch.delattr(socket, "TCP_KEEPIDLE", raising=False)
+    monkeypatch.setattr(socket, "TCP_KEEPALIVE", 0x10, raising=False)
+    assert (socket.IPPROTO_TCP, 0x10, 20) in keepalive_options()
+
+
+def test_the_idle_time_is_set_on_this_platform() -> None:
+    name = "TCP_KEEPALIVE" if sys.platform == "darwin" else "TCP_KEEPIDLE"
+    constant = getattr(socket, name, None)
+    if constant is None:
+        pytest.skip("this platform has no idle time to set")
+    assert (socket.IPPROTO_TCP, constant, 20) in keepalive_options()
 
 
 def test_the_environments_trust_settings_add_nothing(

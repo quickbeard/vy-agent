@@ -3,7 +3,8 @@
 When the shared store can't be reached, each pod deduplicates by itself and goes on handling, and
 says so in its log, its counts and its health (spec 002, FR-010). A claim the shared store granted
 is remembered in the pod too, so that a second copy that arrives during an outage is still caught
-by the pod that handled the first.
+by the pod that handled the first. And a claim the shared store grants is refused when the pod
+remembers the message: it handled it while the store was away, and the store never heard.
 """
 
 from vy_agent.core.ports import ClaimResult, Counts, Events, StateStore
@@ -50,6 +51,6 @@ class FallbackStore:
             self._counts.add("store_fallbacks", operation="claim")
             return await self._local.claim(conversation_id, activity_id)
         self._became(OK)
-        if result is ClaimResult.CLAIMED:
-            self._local.remember(conversation_id, activity_id)
+        if result is ClaimResult.CLAIMED and not self._local.remember(conversation_id, activity_id):
+            return ClaimResult.ALREADY_CLAIMED  # this pod handled it while the store was away
         return result

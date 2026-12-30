@@ -180,6 +180,9 @@ forbidden_modules = [
     "redis",
     "openai",
     "anthropic",
+    # Libraries the core reaches only through a port: token checks, and the log.
+    "jwt",
+    "structlog",
     # Vy's own adapters, which may import any of the above. A module must exist to be named
     # here, so each new sibling of the core is added when it is created.
     "vy_agent.teams",
