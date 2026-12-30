@@ -51,6 +51,7 @@ Values for the deployment's non-secret `VY_*` settings (secrets: only where they
 | `VY_ALLOWED_CONVERSATIONS` | | Test conversations and teams, outside production |
 | `VY_LLM_PROVIDER`, `VY_MODEL`, `VY_LLM_BASE_URL`, `VY_OPENAI_API` | | |
 | `VY_CASE_MCP_URL`, `VY_CASE_TOKEN_URL`, `VY_CASE_SCOPE`, `VY_CASE_TOOLS` | | Agent Vy's workload only |
+| `VY_CASE_REF_PATTERN` | | Agent Vy's setting: the form of a case's reference |
 | `VY_CASE_CLIENT_ID`, `VY_CASE_CLIENT_SECRET` | | Where they are stored, not the values |
 | `VY_DEFAULT_LANGUAGE` | `vi` or `en` | Conversations' default |
 | `VY_TIME_ZONE` | | An IANA name; used when Teams sends no time zone |
