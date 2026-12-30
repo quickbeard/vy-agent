@@ -1,0 +1,36 @@
+name: Platforms
+# The tests that must pass natively on each developer platform: Linux, macOS and Windows
+# (spec 002, FR-021 and SC-009). They are the tests of a dead idle connection: after the
+# network drops one without a word, the next call to that host fails or recovers inside its
+# time limit. What the job runs is in scripts/ci/platforms.sh.
+on:
+  push:
+    branches: [main, dev]
+  pull_request:
+    branches: [main, dev]
+permissions:
+  contents: read
+jobs:
+  platforms:
+    name: platforms (${{ matrix.os }})
+    timeout-minutes: 15
+    runs-on: ${{ matrix.os }}
+    strategy:
+      # One platform failing says nothing about the others, so each runs to its end.
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1; v6.1.0 and later support SHA-256 repositories such as this one, v4 does not
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+      - name: Install dependencies
+        # uv installs the Python that .python-version names, natively on each platform.
+        run: uv sync --locked
+      - name: Run the platform tests
+        # The script is a shell script; on Windows the runner's own bash starts it, and the
+        # tests themselves run on Windows' Python.
+        shell: bash
+        run: scripts/ci/platforms.sh

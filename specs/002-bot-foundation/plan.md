@@ -88,6 +88,7 @@ src/vy_agent/
 ├── __main__.py              # the entry point: the stop handler first, then everything else (R17)
 ├── app.py                   # the composition root: settings, adapters, the delivery path, the stop sequence
 ├── settings.py              # the one Settings class (R19)
+├── pod.py                   # a pod's name for itself
 ├── core/                    # the checked boundary (R1): no SDK, transport or vendor client
 │   ├── inbound.py           # Inbound, Admission, Outcome, Request
 │   ├── handling.py          # admit and handle: the order of checks (FR-066)
@@ -121,7 +122,9 @@ src/vy_agent/
 │   └── graph.py             # the Graph client and the two reads of `read`
 ├── state/
 │   ├── redis_store.py       # StateStore on Redis, with its Lua scripts (R9)
-│   └── local_store.py       # StateStore inside the process, for development and as the fallback
+│   ├── local_store.py       # StateStore inside the process, for development and as the fallback
+│   ├── fallback.py          # the shared store, and the pod's own while it is unavailable (FR-010)
+│   └── keys.py              # the keys' prefix, the bot's digest as a hash tag, a claim's digest
 ├── guards/
 │   ├── decline.py           # the switch's file and its states (R11)
 │   └── local_mode.py        # no credentials, loopback only, not in a cluster (FR-018)

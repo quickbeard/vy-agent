@@ -1,7 +1,7 @@
 name: Lint
-# Ruff checking lint and formatting, and pyright checking the types of the code and of its
-# tests. They report and change nothing; the commit hook is where files get fixed. What each
-# job checks is in scripts/ci/<job>.sh.
+# Ruff checking lint and formatting, pyright checking the types of the code and of its tests,
+# and import-linter checking the core's boundary. They report and change nothing; the commit
+# hook is where files get fixed. What each job checks is in scripts/ci/<job>.sh.
 on:
   push:
     branches: [main, dev]
@@ -42,3 +42,21 @@ jobs:
         run: uv sync --locked
       - name: Run pyright
         run: scripts/ci/pyright.sh
+  imports:
+    name: imports
+    timeout-minutes: 10
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1; v6.1.0 and later support SHA-256 repositories such as this one, v4 does not
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+      - name: Install dependencies
+        # import-linter comes from uv.lock, and reads the installed packages to follow an
+        # import through another module.
+        run: uv sync --locked
+      - name: Run import-linter
+        # vy_agent.core imports no channel SDK, transport or vendor client (constitution
+        # principle III). The contract is under [tool.importlinter] in pyproject.toml.
+        run: scripts/ci/imports.sh

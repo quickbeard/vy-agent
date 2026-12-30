@@ -36,10 +36,20 @@ repos:
         language: system
         files: ^(src/|tests/|pyproject\.toml$|uv\.lock$)
         pass_filenames: false
-      # The suite with coverage, held to fail_under in pyproject.toml, as CI runs it.
+      # The core's boundary: vy_agent.core imports no channel SDK, transport or vendor
+      # client (constitution principle III). The contract is in pyproject.toml, and CI runs
+      # the same command. It reads the whole package whatever was staged.
+      - id: lint-imports
+        name: lint-imports
+        entry: uv run lint-imports
+        language: system
+        files: ^(src/|pyproject\.toml$|uv\.lock$)
+        pass_filenames: false
+      # The suite with coverage, held to fail_under in pyproject.toml. The repeated trials
+      # of the success criteria are left out here for speed; CI runs them too.
       - id: pytest
         name: pytest
-        entry: uv run pytest -q --cov
+        entry: uv run pytest -q --cov -m "not trials"
         language: system
         pass_filenames: false
         always_run: true

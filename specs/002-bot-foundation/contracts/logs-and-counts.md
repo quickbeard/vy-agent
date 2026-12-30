@@ -22,6 +22,8 @@ A line may carry only these fields. A field outside the list fails the tests and
 | `state` | the switch's, the store's or the sign-in's state |
 | `count`, `frames`, `longest_s`, `seconds` | numbers |
 | `fields`, `has_mentions` | for a `messageUpdate` outside production: the names of the fields it carries, and whether it has mention entities (FR-062) |
+| `logger`, `where` | in a line for a library's error or for an exception nothing handled: the library's logger name, and the module and line the exception was raised at. Never a message |
+| `counts` | in a `counts` line: each count by its name and labels, with its number |
 
 ## Events
 
@@ -43,12 +45,14 @@ A line may carry only these fields. A field outside the list fails the tests and
 | `held`, `released`, `held_lost` | socket path: an activity held for a ready frame, by ID (FR-053) | all |
 | `standby`, `handover`, `stop_ended` | socket path: standing by, each step of a handover, and how a stop ended (FR-058) | all |
 | `counts` | the counts below, at an interval and at stop | all |
+| `library_error` | an error a library logged: its logger's name and the exception's type, and nothing of its message. What a library logs below an error is not written (R18) | all |
+| `unhandled` | an exception nothing handled: its type and the place it was raised (R18) | all |
 
 A message that is not addressed to Vy has no line in `production`, and outside it only its `arrived` line (FR-005).
 
 ## Counts
 
-Each is a number since the pod started, by the labels shown. No label is an ID.
+Each is a number since the pod started, by the labels shown. No label is an ID: a label's value is a short word of letters, digits, dots, hyphens and underscores, and a value of any other form is refused. In a `counts` line a count is written as its name and its labels, such as `dropped{reason=unaddressed,type=message}`.
 
 | Count | Labels | Requirement |
 |---|---|---|
@@ -60,14 +64,14 @@ Each is a number since the pod started, by the labels shown. No label is an ID.
 | `rejected` | reason (`no_token`, `bad_token`, `wrong_issuer`, `no_reply_address`, `address_mismatch`, `too_large`, `not_an_activity`) | FR-013, FR-068 |
 | `refused_calls` | | FR-019 |
 | `store_fallbacks` | operation | FR-010 |
-| `updates` | `as_message`, `edit`, `would_qualify_store_down` | FR-054, FR-058 |
-| `held` | `released`, `over_limit`, `past_deadline`, `lost` | FR-053, FR-058 |
+| `updates` | kind (`as_message`, `edit`, `would_qualify_store_down`) | FR-054, FR-058 |
+| `held` | result (`released`, `over_limit`, `past_deadline`, `lost`) | FR-053, FR-058 |
 | `discarded_at_close` | | R13 |
-| `connections_lost` | cause, region, in a stop or not | FR-057, FR-058 |
-| `connections_refused` | region, kind (`first`, `renewal`, `takeover`) | FR-056 |
+| `connections_lost` | cause, region, in_stop (`yes`, `no`) | FR-057, FR-058 |
+| `connections_refused` | region, kind (`first`, `renewal`, `takeover`), status | FR-056 |
 | `renewals_refused_while_giving` | | FR-050 |
 | `renewal_waits_expired` | | R15 |
-| `stops` | `taken_over`, `no_taker`, `failed`, `forced` | FR-058 |
+| `stops` | result (`taken_over`, `no_taker`, `failed`, `forced`) | FR-058 |
 | `one_pod_short_seconds` | | FR-058 |
 | `standby_connected_alone` | reason (`lost_pod`, `untaken_stop`, `failed_takeover`, `wait_ended`, `store_unavailable`) | FR-058 |
 | `handler_failures` | error type | FR-012 |
