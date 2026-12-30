@@ -19,6 +19,7 @@ _Last updated: <date>_
 | Does the deployment run Vy, Agent Vy or both, and has each its own app registration, bot registration, Redis and LLM profile in each environment? | | | |
 | Who may use each agent: for Vy, everyone in the tenant or a group; for Agent Vy, which people, each of whom may ask about a case? | | | |
 | Can only Agent Vy's workload reach the MCP and the SOC's identity provider on the network? | | | |
+| Who can read the pipeline that carries Agent Vy's log, which records who looked up which case and when? | | | |
 | Which test conversations and teams may dev and staging bots use (`VY_ALLOWED_CONVERSATIONS`)? Is there a separate test tenant? | | | |
 | Which kinds of channel do incidents use, and can shared channels have external members? | | | |
 | For case lookup: an MCP server with case read tools; a confidential client for Vy, with the audience and scope the MCP requires, allowed only the read tools; a separate client and service identity per environment; who rotates and revokes the secret; a test instance with synthetic cases; a tool that finds a case by the reference people type | | | |
@@ -43,6 +44,7 @@ Values for the deployment's non-secret `VY_*` settings (secrets: only where they
 |---|---|---|
 | `VY_PROFILE` | `assistant` or `investigator` | One record's column for each agent the deployment runs |
 | `VY_INVESTIGATOR_APP_ID` | | Vy's setting: Agent Vy's application ID, or `none`; changed before Agent Vy's first rollout |
+| `VY_ASSISTANT_APP_ID` | | Agent Vy's setting: Vy's application ID, or `none` |
 | `VY_AGENT_ALLOWED_USERS` | | Agent Vy's setting: the directory object IDs of the people it answers |
 | `VY_DELIVERY` | `http` or `socket` | |
 | `VY_ENVIRONMENT` | | `production` only in production |
