@@ -42,8 +42,8 @@ Values for the deployment's non-secret `VY_*` settings (secrets: only where they
 | Setting | Value | Notes |
 |---|---|---|
 | `VY_PROFILE` | `assistant` or `investigator` | One record's column for each agent the deployment runs |
-| `VY_INVESTIGATOR_APP_ID` | | Vy's setting: Agent Vy's application ID, or `none` |
-| `VY_AGENT_ALLOWED_USERS` | | Agent Vy's setting: the user IDs it answers |
+| `VY_INVESTIGATOR_APP_ID` | | Vy's setting: Agent Vy's application ID, or `none`; changed before Agent Vy's first rollout |
+| `VY_AGENT_ALLOWED_USERS` | | Agent Vy's setting: the directory object IDs of the people it answers |
 | `VY_DELIVERY` | `http` or `socket` | |
 | `VY_ENVIRONMENT` | | `production` only in production |
 | `VY_ALLOWED_CONVERSATIONS` | | Test conversations and teams, outside production |
