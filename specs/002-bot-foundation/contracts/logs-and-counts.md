@@ -11,7 +11,7 @@ Every field has a form as well, and a value that has not its field's form is tre
 - An ID is printable characters with no white space, at most 256.
 - A name from a fixed set, such as an outcome, a state, a role, a region, a profile or a command's name, is a lower-case word of letters, digits and underscores, at most 40.
 - An activity's type is letters, digits, dots, hyphens, underscores and slashes, at most 60. A setting is its `VY_` name.
-- A time, a duration, a count or a code is a number, and `forced` and `has_mentions` are true or false.
+- A time, a duration, a count or a code is a number, and `forced`, `has_mentions` and `from_other` are true or false.
 
 | Field | Meaning |
 |---|---|
@@ -29,6 +29,7 @@ Every field has a form as well, and a value that has not its field's form is tre
 | `state` | the switch's, the store's or the sign-in's state |
 | `count`, `frames`, `longest_s`, `seconds` | numbers |
 | `fields`, `has_mentions` | for a `messageUpdate` outside production: the names of the fields it carries, and whether it has mention entities (FR-062) |
+| `from_other` | in an `added_seen` line, outside production: whether the activity's sender is other than the bot, which is what would say who added it (FR-075). True or false, never who |
 | `logger`, `where` | in a line for a library's error or for an exception nothing handled: the library's logger name, and the module and line the exception was raised at. Never a message |
 | `counts` | in a `counts` line: each count by its name and labels, with its number |
 | `withheld` | at run time, the names of the fields this line lost because they were outside the list or their values had not their form, so that a line without its conversation is not a puzzle. Names only, never a value |
@@ -43,6 +44,7 @@ Every field has a form as well, and a value that has not its field's form is tre
 | `request` | one line for each activity that reached step 7: its IDs, outcome and times (FR-028) | all |
 | `arrived` | each activity from a listed conversation as it arrives: IDs and type (FR-065) | never in `production` |
 | `update_seen` | each `messageUpdate` from a listed conversation: event type, field names, times (FR-062) | never in `production` |
+| `added_seen` | each `conversationUpdate` and `installationUpdate` from a listed conversation, which is what arrives when the bot is added to one: its type, the names of the fields it carries, and whether its sender is other than the bot (FR-075) | never in `production` |
 | `unlisted` | an addressed message from an unlisted conversation: the conversation's ID and nothing else, at most once an hour for a conversation (FR-016) | never in `production` |
 | `not_a_user` | the investigator's: a message addressed to it by a person who is not one of its users, with the activity's, the conversation's and the requester's IDs, at most once an hour for a requester (FR-073) | all |
 | `switch`, `store`, `sign_in` | a change of state | all |

@@ -146,6 +146,8 @@ One log line for each activity from a listed conversation, written as it arrives
 
 For each action on the written list: the types and counts of the activities that arrived; each message that Graph lists and that did not arrive, and each that arrived and that Graph does not list, with its kind; and for each `messageUpdate` its event type, the names of the fields it carries, whether it has mention entities, and the time between the message's creation and the update (FR-062).
 
+For the three facts of FR-075, the same record holds: the names of the fields that give a post's author and whether the author's application ID is the bot's own, for the bot's reply, a quoted reply to it and a forward of it; the types, field names and number of the activities that arrived when the bot was added, and whether one came from someone other than the bot; and whether anything arrived from a member, who is named by a label from the list of actions and never by an ID.
+
 ### Loss record
 
 For FR-070's run: the requests sent, in parts with their gaps; the requests set aside around a replaced pod; the lost requests, each as "no frame reached a pod" or "a frame arrived and the request was not answered" with what became of it; the requests answered more than once; the share answered within 3 s; what each remedy caught; every connection lost and every pod replaced.

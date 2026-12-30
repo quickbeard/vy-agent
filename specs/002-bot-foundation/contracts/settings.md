@@ -32,6 +32,10 @@ The names that later specs define are known here only to be refused. The refusal
 
 In a cluster the deployment is not the only thing that writes a pod's environment: Kubernetes gives each new pod variables for the Services of its namespace. A Service named `vy-case-mcp` gives every pod started after it `VY_CASE_MCP_SERVICE_HOST` and more, and the assistant would refuse to start at its next rollout, over a name nobody set. So both workloads set `enableServiceLinks: false`, which Vy needs for nothing, and the line a refusal prints says where such a name can come from: the deployment's settings, the settings file, or a Service of the namespace.
 
+The same variables can reach a setting Vy reads: a Service named `vy-http` or `vy-health` sets `VY_HTTP_PORT` or `VY_HEALTH_PORT` to an address, and Vy refuses to start over a port that is not a number. So when Vy refuses to start in a cluster, over any setting, its message says once that a Service of the namespace may have set it.
+
+In the log's `refused_to_start` line a refused name is written in upper case, and one that still has not a setting's form, as a long name a Service made can, is written as the prefix that matched, `VY_CASE_`. The line on standard error carries the name as it was found.
+
 ## Listening
 
 | Setting | Default | Rule |

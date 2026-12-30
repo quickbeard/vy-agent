@@ -4,7 +4,7 @@
 
 Decisions the plan rests on, each with its reason and what was rejected. "The research note" is `specs/001-socket-mode-spike/research.md`. "The prototype" is `spikes/socket-mode/`, which was removed from `dev` on 30 December 2026 and is in its history (R25). Library facts were read from the versions `uv.lock` pins: the Agents SDK packages 1.10.0, MSAL 1.39.0, uvicorn 0.56.0, and the transport copied from `microsoft/teams.py` v2.2.2.
 
-Nothing in the Technical Context is left as NEEDS CLARIFICATION. Fourteen facts about libraries and about Teams are still to be confirmed, each by the task that `tasks.md` names for it; each is listed at the end with what the design does if it turns out otherwise.
+Nothing in the Technical Context is left as NEEDS CLARIFICATION. Fifteen facts about libraries, about Teams and about the local test tool are still to be confirmed, each by the task that `tasks.md` names for it; each is listed at the end with what the design does if it turns out otherwise.
 
 ## R1. The package layout and the core's boundary
 
@@ -208,7 +208,7 @@ The records and their atomic operations are in [contracts/shared-state.md](contr
 ## R24. The walking skeleton's tools
 
 - **Decision**: two scripts under `scripts/skeleton/`, run by the person who conducts the staging run, outside the pods:
-  - `delivery_record.py` reads the pods' logs from files and the test chat's messages through Graph with the app's own token, and writes the record of FR-062: for each action on the list, the activity types and counts that arrived, each message missing or extra with its kind, and for each `messageUpdate` its event type, field names and times.
+  - `delivery_record.py` reads the pods' logs from files and the test chat's messages through Graph with the app's own token, and writes the record of FR-062: for each action on the list, the activity types and counts that arrived, each message missing or extra with its kind, and for each `messageUpdate` its event type, field names and times. It also writes the three facts of FR-075: two from Graph's list, and what arrived when the bot was added from the `added_seen` lines, since that event is in no chat's list of messages.
   - `loss_run.py` does the same for FR-070: it knows each message by its conversation and its ID, matches each request to its reply by the number both carry, and reports the lost requests with their kind, the requests answered twice, the parts and gaps of the run, the requests set aside around a replaced pod, the share answered within 3 s, and what each remedy caught.
 - Both hold a message's text in memory only while they match it, and write IDs, types, times and counts. They take the chat's ID and the credentials from the environment, and nothing about a tenant is in the repository (FR-063).
 - **Rationale**: the spike's analysis was done with private tools. The spec asks that what holds for any tenant be published, and a published record needs a published method.
@@ -275,3 +275,4 @@ Each is a fact about a library or about Teams that the design relies on and that
 | 12 | A sender that is an app or a bot carries no directory object ID, or is marked as a bot ([data-model.md](data-model.md)). The walking skeleton's list has a message posted by another app | the rule is changed from what that message carries, before spec 004 |
 | 13 | One transport can hold every region and lose one at start without losing the others | the host runs one transport for each region, so that a region that is not required never holds the others back (FR-045) |
 | 14 | Teams refuses a connection over its limit with a status the transport tries again. The spike never saw the refusal, so the stand-in refuses with 403, 429 and 503 in turn | the host restarts a region the transport has ended; a renewal refused with 401 or 403 has by then closed the connection it was to replace, FR-056 is changed to say so, and `docs/socket-mode.md` states it |
+| 15 | The Agents Playground's sender carries a directory object ID, so the adapter's rule takes it for a person. T030's fixture is recorded from the tool | in the local mode a sender that is not marked as a bot is a person, by a change to `Inbound.sender_kind` that is made for that mode alone; the mode has no credentials, listens on loopback only and already skips step 6a |
