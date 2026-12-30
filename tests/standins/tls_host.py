@@ -36,7 +36,7 @@ def _name(common: str) -> x509.Name:
 def make_authority(folder: Path) -> MadeUpAuthority:
     """Makes the authority and its certificate for `localhost` under `folder`."""
     now = datetime.datetime.now(datetime.UTC)
-    authority_key = ec.generate_private_key(ec.SECP256R1())
+    authority_key = ec.generate_private_key(ec.SECP384R1())
     authority = (
         x509.CertificateBuilder()
         .subject_name(_name("Made-up inspecting authority"))
@@ -46,9 +46,9 @@ def make_authority(folder: Path) -> MadeUpAuthority:
         .not_valid_before(now - datetime.timedelta(minutes=5))
         .not_valid_after(now + datetime.timedelta(days=1))
         .add_extension(x509.BasicConstraints(ca=True, path_length=None), critical=True)
-        .sign(authority_key, hashes.SHA256())
+        .sign(authority_key, hashes.SHA384())
     )
-    key = ec.generate_private_key(ec.SECP256R1())
+    key = ec.generate_private_key(ec.SECP384R1())
     certificate = (
         x509.CertificateBuilder()
         .subject_name(_name("localhost"))
@@ -58,7 +58,7 @@ def make_authority(folder: Path) -> MadeUpAuthority:
         .not_valid_before(now - datetime.timedelta(minutes=5))
         .not_valid_after(now + datetime.timedelta(days=1))
         .add_extension(x509.SubjectAlternativeName([x509.DNSName("localhost")]), critical=False)
-        .sign(authority_key, hashes.SHA256())
+        .sign(authority_key, hashes.SHA384())
     )
     files = MadeUpAuthority(
         folder / "authority.pem", folder / "localhost.pem", folder / "localhost.key"
