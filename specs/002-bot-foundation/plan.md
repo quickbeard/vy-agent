@@ -101,10 +101,11 @@ src/vy_agent/
 │   ├── commands.py          # the registry and the router (FR-007, FR-008)
 │   ├── updates.py           # a messageUpdate handled as the message (FR-054, FR-055)
 │   ├── inflight.py          # the tasks handling a request (FR-026)
+│   ├── once.py              # a line at most once an hour for a key, from a table of a fixed size
 │   └── ports.py             # StateStore, DeclineSwitch, Counts, ArrivalLog, Replier
 ├── teams/                   # the channel adapter
 │   ├── inbound.py           # the SDK's Activity to Inbound
-│   ├── turn.py              # the turn function given to the SDK's adapter; the proactive Replier
+│   ├── turn.py              # the turn function each path calls; the proactive Replier on the SDK's adapter
 │   └── manifest.py          # filling the manifest template (R22)
 ├── delivery/
 │   ├── http/

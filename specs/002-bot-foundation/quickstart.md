@@ -16,7 +16,7 @@ cp .env.example .env          # the defaults are the local mode: no credentials,
 uv run vy-agent               # listens on 127.0.0.1:3978, health on 127.0.0.1:8080
 ```
 
-In a second terminal, point the Playground at `http://127.0.0.1:3978/api/messages` and type `echo hello`.
+In a second terminal, point the Playground at `http://127.0.0.1:3978/api/messages`, as `agentsplayground -e http://127.0.0.1:3978/api/messages -c msteams` does, and type `echo hello` in its personal chat. In its group chat, pick the bot from the list that `@` opens, then type ` echo hello`: the tool sends the bot only a message that mentions it.
 
 Expected:
 

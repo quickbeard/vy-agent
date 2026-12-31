@@ -1,0 +1,49 @@
+{
+  "type": "message",
+  "text": "<at>Test Bot</at> echo hello",
+  "id": "f51d6096-fc18-4ad9-ad81-4e289acaf044",
+  "from": {
+    "id": "user-id-0",
+    "name": "Alex Wilber",
+    "aadObjectId": "00000000-0000-0000-0000-0000000000020"
+  },
+  "timestamp": "2026-12-31T03:27:35.801Z",
+  "localTimestamp": "2026-12-31T03:27:35.801+00:00",
+  "localTimezone": "Etc/UTC",
+  "serviceUrl": "http://localhost:56150/_connector",
+  "conversation": {
+    "isGroup": true,
+    "conversationType": "groupChat",
+    "tenantId": "00000000-0000-0000-0000-0000000000001",
+    "id": "8854f6c9-b4bf-4e64-a632-549b2b3c9fe4"
+  },
+  "recipient": {
+    "id": "00000000-0000-0000-0000-00000000000011",
+    "name": "Test Bot"
+  },
+  "textFormat": "plain",
+  "locale": "en-US",
+  "entities": [
+    {
+      "type": "mention",
+      "mentioned": {
+        "id": "00000000-0000-0000-0000-00000000000011",
+        "name": "Test Bot"
+      },
+      "text": "<at>Test Bot</at>"
+    },
+    {
+      "type": "clientInfo",
+      "locale": "en-US",
+      "country": "US",
+      "platform": "Web",
+      "timezone": "Etc/UTC"
+    }
+  ],
+  "channelData": {
+    "tenant": {
+      "id": "00000000-0000-0000-0000-0000000000001"
+    }
+  },
+  "channelId": "msteams"
+}

@@ -31,6 +31,9 @@ from typing import Any, TextIO
 import structlog
 from structlog.typing import EventDict, WrappedLogger
 
+from vy_agent.core.inbound import Inbound
+from vy_agent.core.once import OncePer
+
 # The fields a line may carry (contracts/logs-and-counts.md, "Fields").
 FIELDS = frozenset(
     {
@@ -303,3 +306,36 @@ class Events:
     def emit(self, event: str, **fields: object) -> None:
         level = fields.pop("level", "info")
         emit(event, level=str(level), **fields)
+
+
+class Arrivals:
+    """The arrival log (FR-065): one line for each activity from a listed conversation, as it
+    arrives. It holds IDs and the type, and nothing of the text or the sender.
+
+    It exists outside production only: as production the composition root builds none, and no
+    setting makes it build one.
+    """
+
+    def __init__(self, *, unlisted_lines: OncePer | None = None) -> None:
+        # The conversations that have had their `unlisted` line this hour: a table of a fixed
+        # size, so that repeating a mention can't fill the log (research.md, R18).
+        self._unlisted = OncePer() if unlisted_lines is None else unlisted_lines
+
+    def arrived(self, inbound: Inbound) -> None:
+        arrival = inbound.arrival
+        emit(
+            "arrived",
+            activity=inbound.id,
+            type=inbound.type,
+            conversation=inbound.conversation_id,
+            envelope=arrival.envelope_id if arrival else None,
+            connection=arrival.connection if arrival else None,
+            region=arrival.region if arrival else None,
+        )
+
+    def unlisted(self, conversation_id: str) -> None:
+        """The one line FR-016 allows for an addressed message from a conversation that is not
+        listed: its ID and nothing else, so that a developer can find the ID of a test chat they
+        mean to list. At most once an hour for a conversation."""
+        if self._unlisted.due(conversation_id):
+            emit("unlisted", conversation=conversation_id)

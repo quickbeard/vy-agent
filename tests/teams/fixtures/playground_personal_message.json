@@ -1,0 +1,40 @@
+{
+  "type": "message",
+  "text": "echo hello",
+  "id": "d239d576-a781-42d6-b1db-b81eb7d6b342",
+  "from": {
+    "id": "user-id-0",
+    "name": "Alex Wilber",
+    "aadObjectId": "00000000-0000-0000-0000-0000000000020"
+  },
+  "timestamp": "2026-12-31T03:26:38.483Z",
+  "localTimestamp": "2026-12-31T03:26:38.483+00:00",
+  "localTimezone": "Etc/UTC",
+  "serviceUrl": "http://localhost:56150/_connector",
+  "conversation": {
+    "conversationType": "personal",
+    "tenantId": "00000000-0000-0000-0000-0000000000001",
+    "id": "2ee3fc9f-8f14-4e2e-ac96-fa25eec29c71"
+  },
+  "recipient": {
+    "id": "00000000-0000-0000-0000-00000000000011",
+    "name": "Test Bot"
+  },
+  "textFormat": "plain",
+  "locale": "en-US",
+  "entities": [
+    {
+      "type": "clientInfo",
+      "locale": "en-US",
+      "country": "US",
+      "platform": "Web",
+      "timezone": "Etc/UTC"
+    }
+  ],
+  "channelData": {
+    "tenant": {
+      "id": "00000000-0000-0000-0000-0000000000001"
+    }
+  },
+  "channelId": "msteams"
+}

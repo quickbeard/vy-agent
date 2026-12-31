@@ -16,7 +16,7 @@ See [PLAN.md](PLAN.md) for scope, architecture, tech stack, the delivery options
 
 Each deployment, an organization's or a person's, keeps its own record (its answers, approvals and settings) outside this repository, starting from the template in [docs/deployment-record.example.md](docs/deployment-record.example.md) ([PLAN.md §9](PLAN.md#9-roadmap)).
 
-> Status: spec 002, the bot foundation, is being built. Its first two phases are in: settings, logs and counts, the shared store, and the clients for sign-in and replies. Vy does not answer a message yet.
+> Status: spec 002, the bot foundation, is being built. Its first three phases are in: settings, logs and counts, the shared store, the clients for sign-in and replies, and the path a message takes, from the check that it is addressed to Vy to a command's reply. On a developer's machine `uv run vy-agent` now answers `echo hello` from the Microsoft 365 Agents Playground, with no credentials and on loopback only. It refuses to start with a bot's credentials: the checks that guard it against Teams are the next phase.
 
 ## Development
 
