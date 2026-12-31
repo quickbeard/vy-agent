@@ -105,6 +105,33 @@ def test_several_mentions_and_only_vys_own_texts() -> None:
     assert inbound.own_mention_texts == (MENTION, "<at>Vy (again)</at>")
 
 
+def test_a_text_that_another_accounts_mention_shares_is_not_taken_for_vys() -> None:
+    # A person may be named as the bot is. Which run of the same characters is whose can't be
+    # told in the text, so neither is taken for Vy's: Vy is still mentioned, and no word is
+    # then read as coming after its mention.
+    body = group_message("echo hello")
+    body["entities"].insert(0, mention_of(SOMEONE_ELSE, "Vy"))
+    inbound = _inbound(body)
+    assert inbound.mentioned_ids == (SOMEONE_ELSE, VY)
+    assert inbound.own_mention_texts == ()
+    assert is_addressed(inbound)
+
+
+def test_a_mention_of_vy_with_no_text_still_mentions_it_and_gives_no_text() -> None:
+    body = group_message("echo hello", mention=False)
+    body["entities"].append({"type": "mention", "mentioned": {"id": VY, "name": "Vy"}})
+    inbound = _inbound(body)
+    assert inbound.mentioned_ids == (VY,)
+    assert inbound.own_mention_texts == ()
+    assert is_addressed(inbound)
+
+
+def test_a_mention_of_another_account_with_a_text_of_its_own_changes_nothing() -> None:
+    body = group_message("echo hello")
+    body["entities"].insert(0, mention_of(SOMEONE_ELSE, "Vy the Second"))
+    assert _inbound(body).own_mention_texts == (MENTION,)
+
+
 def test_a_mention_entity_that_names_no_one_is_no_mention() -> None:
     body = group_message("echo hello", mention=False)
     body["entities"] += [{"type": "mention", "text": MENTION}, {"type": "mention", "mentioned": {}}]
@@ -171,7 +198,9 @@ def test_a_sender_that_carries_no_directory_object_id_is_an_app() -> None:
     assert not is_addressed(inbound)
 
 
-@pytest.mark.parametrize("role", ["bot", "agent", "skill", "Bot"])
+@pytest.mark.parametrize(
+    "role", ["bot", "agent", "skill", "Bot", "agenticUser", "agenticAppInstance"]
+)
 def test_a_sender_marked_as_a_bot_is_an_app_whatever_else_it_carries(role: str) -> None:
     body = group_message()
     body["from"]["role"] = role

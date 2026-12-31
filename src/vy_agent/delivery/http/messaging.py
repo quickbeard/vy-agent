@@ -25,6 +25,7 @@ from datetime import UTC, datetime
 from fastapi import FastAPI, Request, Response
 from starlette.background import BackgroundTask
 from starlette.exceptions import HTTPException
+from starlette.requests import ClientDisconnect
 
 from vy_agent.core.inbound import Admission, Arrival
 from vy_agent.core.inflight import InFlight
@@ -67,7 +68,9 @@ def messaging_app(
         try:
             # Not JSON, JSON nested past what Python reads, or JSON that is no activity.
             activity = parse(json.loads(await request.body()))
-        except (ValueError, RecursionError, NotAnActivityError):
+        except (ValueError, RecursionError, NotAnActivityError, ClientDisconnect):
+            # A caller that hangs up before its body is whole sent no activity either. Nobody
+            # reads the answer; the count is what is left of it.
             counts.add("rejected", reason="not_an_activity")
             return Response(status_code=400)
         try:

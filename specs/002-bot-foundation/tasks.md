@@ -414,3 +414,11 @@ The run in staging, T105 to T110. On the socket path that includes the measureme
 - [X] T145 Take a sender that carries no ID of its own for an app, whatever else it carries, in `src/vy_agent/teams/inbound.py`, with a test in `tests/teams/test_inbound.py`, and say so in `data-model.md` `Inbound.sender_kind` per FR-028, FR-073 (partial)
 - [X] T146 Name `vy_agent.app` and `vy_agent.__main__` in the import contract of `pyproject.toml`, as its own comment asks of each sibling of the core when it is created per FR-032 (partial)
 - [X] T147 Say in `data-model.md` `Inbound.tenant_id` that an activity which names two different tenants names none, since `src/vy_agent/teams/inbound.py` reads it so and step 2 will rely on it per FR-014 (unrequested)
+
+---
+
+## Phase 13: Convergence
+
+- [X] T148 Take no mention's text for Vy's when a mention of another account on the same message has the same text, since the two can't be told apart in the text, in `src/vy_agent/teams/inbound.py`, with tests in `tests/teams/test_inbound.py` and `tests/core/test_handling.py`, and say so in `data-model.md` `Inbound.own_mention_texts`: a command then runs only where Vy's own mention is known to lead per FR-007, spec edge case 1 (partial)
+- [X] T149 Count a request whose caller hangs up before its body is whole as a rejection, with no line, in `src/vy_agent/delivery/http/messaging.py`, with a test in `tests/delivery/http/test_messaging.py`, and say in `contracts/http.md` that a request the server can't read as HTTP is answered by the server itself, with its own fixed phrase and nothing of the request per FR-066, contracts/http.md (partial)
+- [X] T150 Take a sender whose role is one of the SDK's two for an agent's identity for an app, in `src/vy_agent/teams/inbound.py`, with a test in `tests/teams/test_inbound.py` per FR-067, data-model.md `Inbound.sender_kind` (partial)

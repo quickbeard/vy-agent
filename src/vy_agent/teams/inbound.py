@@ -22,8 +22,9 @@ _KINDS = {"message": Kind.MESSAGE, "messageUpdate": Kind.MESSAGE_UPDATE}
 # does: only this one takes every message as addressed, so nothing is taken for it by default.
 _ONE_ON_ONE = "personal"
 # How a sender is marked as a bot: by its role, or by the start Teams gives a bot's ID, where a
-# person's begins `29:`.
-_BOT_ROLES = frozenset({"bot", "agent", "skill"})
+# person's begins `29:`. The roles are compared in lower case: a bot's, a skill's, and the SDK's
+# two for an agent's own identity.
+_BOT_ROLES = frozenset({"bot", "agent", "skill", "agenticuser", "agenticappinstance"})
 _BOT_ID_START = "28:"
 # Where the SDK's model reports a body it refuses, with what the body held.
 _SDK_LOG = logging.getLogger(Activity.__module__)
@@ -133,6 +134,7 @@ def to_inbound(
     recipient_id = _text(activity.recipient.id) if activity.recipient is not None else None
     mentioned: list[str] = []
     own_texts: list[str] = []
+    others_texts: set[str] = set()
     quoted: list[str] = []
     for entity in activity.entities or []:
         entity_type = str(getattr(entity.type, "value", entity.type))
@@ -143,12 +145,21 @@ def to_inbound(
                 continue  # a mention that names no one mentions no one
             mentioned.append(mentioned_id)
             mention_text = getattr(entity, "text", None)
-            if mentioned_id == recipient_id and isinstance(mention_text, str) and mention_text:
+            if not (isinstance(mention_text, str) and mention_text):
+                continue
+            if mentioned_id == recipient_id:
                 own_texts.append(mention_text)
+            else:
+                others_texts.add(mention_text)
         elif entity_type == "quotedReply":
             quoted_id = _quoted_id(entity)
             if quoted_id is not None:
                 quoted.append(quoted_id)
+
+    # A person may be named as the bot is. Which run of the same characters is whose can't be
+    # told in the text, so a text that another account's mention shares is not taken for Vy's:
+    # Vy is mentioned all the same, and no word is then read as the one after its mention.
+    own_texts = [text for text in own_texts if text not in others_texts]
 
     message_kind = _KINDS.get(kind, Kind.OTHER)
     timestamp = activity.timestamp if isinstance(activity.timestamp, datetime) else None

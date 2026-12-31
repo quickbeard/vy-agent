@@ -13,8 +13,10 @@ from tests.teams.made_up import (
     GROUP_CHAT,
     MESSAGE_ID,
     PERSON,
+    SOMEONE_ELSE,
     VY,
     group_message,
+    mention_of,
     one_on_one_message,
     other_activity,
 )
@@ -147,6 +149,19 @@ async def test_a_request_with_no_reply_address_fails_as_a_send_does(log: Capture
     (line,) = log.events("request")
     assert (line["outcome"], line["command"]) == ("failed", "echo")
     await pod.clients.close()
+
+
+async def test_a_command_after_someone_elses_mention_that_reads_as_vys_does_not_run() -> None:
+    pod = Pod()
+    body = group_message("echo hi")
+    body["text"] = "<at>Vy</at> echo hi <at>Vy</at>"
+    body["entities"] = [mention_of(SOMEONE_ELSE, "Vy"), mention_of()]
+    async with serve_replies() as service:
+        assert await pod.handle(_to(service, body)) is Outcome.NO_COMMAND
+        assert [reply["text"] for reply in service.activities] == [
+            "I don't know that command. I can do: echo."
+        ]
+        await pod.clients.close()
 
 
 # --- a reply: plain text, to the conversation the request came from

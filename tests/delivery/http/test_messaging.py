@@ -2,7 +2,7 @@
 
 import asyncio
 from collections.abc import AsyncIterator
-from typing import cast
+from typing import Any, cast
 
 import httpx
 import pytest
@@ -239,4 +239,48 @@ async def test_an_activity_the_turn_function_refuses_before_admit_gets_400(
         answer = await client.post(ROUTE, json=group_message("echo hello"))
     assert (answer.status_code, answer.content) == (400, b"")
     assert app.counts.snapshot() == {"rejected{reason=not_an_activity}": 1}
+    await app.clients.close()
+
+
+async def test_a_caller_that_hangs_up_before_its_body_is_whole_is_a_count_and_no_line(
+    monkeypatch: pytest.MonkeyPatch, log: CapturedLog
+) -> None:
+    # Before step 2 a rejection is a count and nothing else (FR-066).
+    app = App(made_up_settings(monkeypatch))
+    teams = Teams(handling=app.handling, clients=app.clients, app_id="")
+    endpoint = messaging_app(teams=teams, inflight=app.inflight, counts=app.counts)
+    scope = {
+        "type": "http",
+        "asgi": {"version": "3.0"},
+        "http_version": "1.1",
+        "method": "POST",
+        "scheme": "http",
+        "path": ROUTE,
+        "raw_path": ROUTE.encode(),
+        "query_string": b"",
+        "headers": [(b"content-type", b"application/json"), (b"content-length", b"500")],
+        "server": ("127.0.0.1", 3978),
+        "client": ("127.0.0.1", 50000),
+    }
+    messages: list[dict[str, Any]] = [
+        {
+            "type": "http.request",
+            "body": b'{"type": "message", "text": "made-up-',
+            "more_body": True,
+        },
+        {"type": "http.disconnect"},
+    ]
+    received = iter(messages)
+    sent: list[dict[str, Any]] = []
+
+    async def receive() -> dict[str, Any]:
+        return next(received)
+
+    async def send(message: dict[str, Any]) -> None:
+        sent.append(message)
+
+    await endpoint(scope, receive, send)  # pyright: ignore[reportArgumentType]  # a caller made by hand
+    assert app.counts.snapshot() == {"rejected{reason=not_an_activity}": 1}
+    assert log.lines == []
+    assert len(app.inflight) == 0
     await app.clients.close()

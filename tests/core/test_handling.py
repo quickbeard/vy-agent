@@ -523,6 +523,17 @@ async def test_a_commands_word_before_the_mention_selects_nothing(text: str) -> 
     assert pod.replies.sent == ["I don't know that command. I can do: echo, fail, slow."]
 
 
+async def test_a_mention_that_is_not_known_to_be_vys_leads_to_no_command() -> None:
+    # Another account's mention read exactly as Vy's and came first, so the adapter gave the
+    # core no text for Vy's own. Vy is mentioned, and no word is known to follow its mention.
+    pod = Pod()
+    message = group_message(
+        f"{MENTION} echo hi {MENTION}", mentioned_ids=(SOMEONE_ELSE, VY), own_mention_texts=()
+    )
+    assert await pod.handle(message) is Outcome.NO_COMMAND
+    assert pod.commands.requests == []
+
+
 async def test_a_quote_placeholder_before_the_mention_does_not_keep_it_from_leading() -> None:
     pod = Pod()
     quoted = '<quoted messageId="1798150200000"></quoted>'
