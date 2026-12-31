@@ -30,7 +30,7 @@ _Last updated: <date>_
 
 ## Provider approvals
 
-Every provider that receives real content is approved before it is enabled (constitution principle I). A change of production model or provider records its prompt-injection evaluation beside its entry (principle II). A gateway (LiteLLM, OpenRouter) is listed with what it routes to; retention terms as published on the date of approval, with the link (`PLAN.md` §4.1).
+Every provider that receives real content is approved before it is enabled (constitution principle I). Each one that receives conversation content is approved for "what people paste into a conversation, alerts and case details among it", and its entry says so in those words: no rule of Vy's can keep a pasted case out of a conversation. A change of production model or provider records its prompt-injection evaluation beside its entry (principle II). A gateway (LiteLLM, OpenRouter) is listed with what it routes to; retention terms as published on the date of approval, with the link (`PLAN.md` §4.1).
 
 | Provider (and, for a gateway, what it routes to) | Models | Approved for | Retention terms | Approver | Date | Injection evaluation |
 |---|---|---|---|---|---|---|

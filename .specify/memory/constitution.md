@@ -26,12 +26,15 @@ Vy reads people's conversations, so access and disclosure are the first design c
   the time of a case's last change; and the outcome of a read, as one of a fixed set of
   words. Case data MUST be shown only in the requester's one-on-one chat with the agent that
   read it, or in a conversation where that agent is installed and every member is an internal
-  user of the tenant; and only at the request of one of that agent's users, or for a schedule
-  that such a person set, while they remain one and a member of that conversation. In a
-  conversation it is posted for every member to read, which is the requester's choice, as if
-  they had pasted it. Case data MUST be sent only to an LLM provider whose approval covers
-  case data. The investigator sends a case system a case's reference and values that code
-  sets, such as a time or a limit, and never text read from a conversation.
+  user of the tenant: an account that is the tenant's own, not a guest in it, not a member
+  from another tenant and not an anonymous participant. Vy MUST check this each time it shows
+  case data, and MUST NOT show it where the members can't be read. It MUST be shown only at
+  the request of one of that agent's users, or for a schedule that such a person set, while
+  they remain one and a member of that conversation. In a conversation it is posted for
+  every member to read, which is the requester's choice, as if they had pasted it. Case data
+  MUST be sent only to an LLM provider whose approval covers case data. The investigator
+  MUST send a case system only a case's reference and values that code sets, such as a time
+  or a limit, and MUST NOT send it text read from a conversation.
 - Vy runs as one of two agents, each run separately, with its own identity, credentials,
   shared state and LLM settings: the assistant, which a deployment may make available to
   everyone, and the investigator, which answers a list of people. Case data MUST be read,
