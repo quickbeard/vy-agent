@@ -408,4 +408,4 @@ If the walking skeleton's run fails its line with no fault of Vy's to fix (FR-07
 - A relay as a third delivery path is not in this feature. The delivery interface leaves room for one.
 - The two agents are PLAN.md §1's, decided on 30 December 2026. This feature brings the profile and the check of the investigator's users. Reading case data, Vy giving way to Agent Vy in a conversation, and each agent dropping the other's posts are later specs'.
 - Where the walking skeleton runs as the investigator, every tester and the account that sends FR-070's requests are on its list of users.
-- This spec was checked against constitution 1.3.0, and again on 30 December 2026 for the two agents' change. The amendment that PLAN.md §1 names is for case data, and is made before spec 009.
+- This spec was checked against constitution 1.3.0, and again on 30 December 2026 for the two agents' change. It was re-checked against constitution 1.4.0, the case-data amendment, on 31 December 2026, and nothing in it changes: this feature reads no case data, and the amendment's rules for the two agents are FR-072 and FR-073.

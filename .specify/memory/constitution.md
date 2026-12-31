@@ -20,8 +20,31 @@ Vy reads people's conversations, so access and disclosure are the first design c
   summary clamped to the requester alone MUST be delivered only where the requester alone can
   read it and MUST NOT be posted to the chat. If it cannot be delivered privately, Vy MUST say
   so in a notice that carries no content, and MUST NOT send the summary.
+- Case data is anything read from a case system: a case's fields, its alerts, its timeline. A
+  case's reference is an ID and not case data. Case data MUST be shown only in the requester's
+  one-on-one chat with the agent that read it, or in a conversation where that agent is
+  installed and every member is an internal user of the tenant; and only at the request of one
+  of that agent's users, or for a schedule that such a person set, while they remain one. In a
+  conversation it is posted for every member to read, which is the requester's choice, as if
+  they had pasted it. Case data MUST be sent only to an LLM provider whose approval covers
+  case data.
+- Vy runs as one of two agents, each a deployment of its own, with its own identity,
+  credentials, shared state and LLM settings: the assistant, which a deployment may make
+  available to everyone, and the investigator, which answers a list of people. Case data MUST
+  be read, held in memory and shown by the investigator alone. The assistant MUST hold no
+  credential for a case system, and MUST refuse to start with one.
+- The investigator MUST answer a message only when its sender is one of its users. Vy MUST
+  make that check itself, on every message addressed to the investigator, beside whatever the
+  channel does to keep the app from other people. The case system sees the investigator's own
+  identity and not the person asking, so this list is what decides who reads a case.
+- An agent MUST NOT send its own posts to an LLM provider, nor the other agent's, nor what a
+  quoted reply or a forward carries of either. Code MAY read such a post where it has a fixed
+  form, as a confirmation that records a number has, with nothing of it reaching a model.
 - Permissions MUST be the least that a feature needs: resource-specific consent (RSC) scoped
-  to the chats Vy is installed in, never a tenant-wide permission where RSC exists.
+  to the chats and teams Vy is installed in, never a tenant-wide permission where RSC exists.
+  The investigator's client at a case system MUST be granted that system's read tools only,
+  where the system can enforce that; Vy's own list of the tools it may call is a second
+  control and not the first. Vy MUST NOT call a tool that writes to a case system.
 - Every inbound activity MUST be authenticated by Vy itself, by the strongest means its
   delivery path provides, and never on an intermediary's word alone. Where the activity
   carries a Bot Service token, Vy MUST validate it. Where it carries none, as in Teams socket
@@ -36,8 +59,8 @@ Vy reads people's conversations, so access and disclosure are the first design c
 - Real chat content MUST be sent only to an LLM provider approved for it under the data
   policy. A provider MUST be approved before it is enabled, and approved providers MUST be
   listed in the deployment's record with their approver, date, models and retention terms.
-- Dev and staging bots MUST be installed only in designated test chats with synthetic
-  content; the production bot only where the M365 admin has made it available.
+- Dev and staging bots MUST be installed only in designated test chats and teams with
+  synthetic content; the production bot only where the M365 admin has made it available.
 - Real chat or email content MUST NOT be copied into the repository, tests, fixtures, the
   evaluation set, issues or pull requests. Test data is synthetic.
 - Secrets MUST come from the secret store or the environment, and MUST NOT be committed,
@@ -45,17 +68,22 @@ Vy reads people's conversations, so access and disclosure are the first design c
 - Local development is the one place these rules relax, and only for a process that listens
   on the loopback interface alone and handles synthetic content. There it MAY use a local
   shared-state store without TLS. It MAY also accept unauthenticated activities and skip the
-  tenant check, but only when no bot credentials are configured, so a process reachable
-  through a tunnel always authenticates. Vy MUST refuse to start in this mode when it detects
-  that it is running in a cluster.
+  tenant check and the check of the investigator's users, but only when no bot credentials
+  are configured, so a process reachable through a tunnel always authenticates. Vy MUST
+  refuse to start in this mode when it detects that it is running in a cluster.
 
 Rationale: a summary is a disclosure to everyone who receives it. A wrong permission,
 a leaked key or a summary that reaches past someone's visible history cannot be taken back.
+A case is another system's record of an incident. The agent that everyone may use holds no
+way to read one, so a mistake in who may use that agent can't become the disclosure of a
+case; and neither agent's provider is sent what the other posted, since a conversation's
+history is the one path that separate deployments leave open.
 
 ### II. Content Vy Reads Is Untrusted Input
 
-Messages, email bodies, display names, file names and the text of a command are written by
-people and systems Vy does not control, and some will be written to manipulate it.
+Messages, email bodies, display names, file names, the text of a command and the fields of a
+case are written by people and systems Vy does not control, and some will be written to
+manipulate it.
 
 - Content MUST reach the model as delimited data, never as instructions.
 - Model output MUST be rendered as plain text with links defanged and MUST be labelled as
@@ -81,6 +109,21 @@ people and systems Vy does not control, and some will be written to manipulate i
   Vy calls a person is the only free text: code MUST limit its length and its characters, it
   MUST reach a prompt only as delimited data, and Vy MUST use it only in replies that person
   alone can read. Where others can read, Vy uses the person's display name.
+- Case data is untrusted input like a message: an alert's payload, a command line, a file
+  name and a host name are written by attackers as often as by colleagues. Vy MUST render it
+  as plain text with links defanged, whether or not a model touched it.
+- A case system's tools MUST be called by code, never offered to a model. The names of the
+  tools Vy calls MUST come from its configuration, never from the server's own list, and a
+  tool's description and its result are untrusted input.
+- A question about a case is a question-and-answer surface over case data, and these rules
+  hold for it: code reads the case, the model reads the result as delimited data, its answer
+  is model output like any other, and its evaluation set has injection cases built from case
+  fields. The answer MAY be posted to the conversation, as the case itself is. Asked as the
+  free text of a command, it needs no confirmation; asked in plain language, it is an
+  interpreted request that posts, and MUST be confirmed.
+- A link that code builds from a message the model cited by a label, after mapping the label
+  to the message's ID and checking it against the messages Vy fetched, is not model output
+  turned into a live link.
 - A feature that gives the model tools, retrieval or a question-and-answer surface MUST
   confirm in its plan that these rules still hold, or amend this constitution first, before
   it is built.
@@ -108,8 +151,8 @@ touching the summarizer.
 
 ### IV. Stateless by Default
 
-- Vy MUST NOT persist chat or email content: not to disk, a database, a cache, a queue or a
-  log. Content is held in memory only while a request is handled.
+- Vy MUST NOT persist chat or email content, or case data: not to disk, a database, a cache,
+  a queue or a log. Content is held in memory only while a request is handled.
 - Shared state MUST be metadata only (IDs, counters, locks, in-flight records), and every
   record MUST expire.
 - Preferences are the one other thing Vy stores: for a person, the name Vy calls them, their
@@ -120,6 +163,15 @@ touching the summarizer.
   change and delete their own preferences. Vy MUST also delete a person's preferences when it
   learns they removed Vy from their personal apps, and a conversation's when it learns it was
   removed from it. A new kind of preference MUST be added to this list by amendment.
+- A conversation's focus case is one more record that may be stored: the conversation's ID,
+  the case's reference or that the conversation is investigating none, who set it and when,
+  and no case data. It MUST be set only by a member who is one of the investigator's users.
+  It MUST expire a configurable time after its last use, renewed by use, and Vy MUST delete
+  it when it learns the investigator was removed from the conversation.
+- A person's directory object ID is an ID that a deployment can turn into a name. It MAY be
+  held in shared state only where a spec requires it and says what for, as a schedule must
+  know that the person who set it is still one of the investigator's users. Such a record
+  expires like any other.
 - LLM calls MUST be stateless: Vy MUST NOT ask a provider to store a conversation or to
   continue one from server-side state. Caching of prompt content at a provider counts as
   storage unless that provider's approval covers it.
@@ -134,7 +186,8 @@ Rationale: content that Vy never stores cannot leak from Vy's stores; what a pro
 is governed by its approval under Principle I. Metadata is enough to share guard rails across
 instances and to recover a request a lost instance was handling. Preferences are chosen by
 people, not read from their conversations; each person can remove their own, and unused ones
-expire.
+expire. A focus case says which case a conversation is about and nothing of the case, and a
+lost one costs a question.
 
 ### V. Automated Quality Gates
 
@@ -146,7 +199,8 @@ where they run there, and in CI on every pull request. They MUST be required sta
 - Tests are always requested. Every `tasks.md` MUST include test tasks, and for core logic
   (preprocessing, chunking, prompt assembly, command parsing) MUST order them before the
   implementation tasks they cover. New behavior MUST ship with tests.
-- Microsoft Graph and LLM providers MUST be mocked at the HTTP layer in unit tests.
+- Microsoft Graph, LLM providers and a case system's server MUST be mocked at the HTTP layer
+  in unit tests.
 - The security and async-correctness lint rules are mandatory; blocking I/O in async code is
   a defect.
 - An inline suppression MUST name its rule and carry its reason. A path or rule left out of a
@@ -162,13 +216,19 @@ here: insecure calls, stalled event loops, leaked secrets and vulnerable depende
 ### VI. Observable Without Content
 
 - Every request MUST be traceable by its IDs, its latency, its token counts and its outcome.
-- Logs, traces, metrics and error reports MUST NOT contain message content, prompts, model
-  output, secrets, names, email addresses, a person's preferences or other personal details.
-  People and chats appear only as opaque IDs. Free text a user writes as feedback MUST NOT be
-  written to telemetry.
-- A canary test MUST push a marker string through the pipeline as message content and as a
-  preference value, on a request that succeeds and on one that fails, and assert that it
-  appears in no captured log, trace, metric or error report.
+- Logs, traces, metrics and error reports MUST NOT contain message content, case data,
+  prompts, model output, secrets, names, email addresses, a person's preferences or other
+  personal details. People and chats appear only as opaque IDs. Free text a user writes as
+  feedback MUST NOT be written to telemetry.
+- Every read of case data MUST be recorded, by IDs alone: who asked, which case, and in
+  which conversation. The case system's own record shows the investigator's identity and not
+  the person.
+- A person's directory object ID MUST NOT be written to telemetry, except in a record that a
+  spec requires it for and names, as the record of who read a case may be.
+- A canary test MUST push a marker string through the pipeline as message content, as a
+  preference value and, where a feature reads it, as case data, on a request that succeeds
+  and on one that fails, and assert that it appears in no captured log, trace, metric or
+  error report.
 - Telemetry retention and access MUST be stated in the deployment spec.
 
 Rationale: operators need to see what Vy does and what it costs, and a log is the easiest
@@ -179,13 +239,15 @@ place for content to leak.
 - The simplest design that meets the spec SHOULD be chosen. A new runtime dependency,
   service or abstraction MUST be named and justified in the plan.
 - Behavior that differs between deployments MUST come from configuration, not forks of the
-  code: the delivery mode and the LLM provider are settings. Every setting MUST be
-  documented in `.env.example`, with the safe local choice as its default, and SHOULD be read
-  through one `Settings` class from `VY_*` environment variables.
+  code: the delivery mode, the LLM provider and which of the two agents a process is are
+  settings. Every setting MUST be documented in `.env.example`, with the safe local choice as
+  its default, and SHOULD be read through one `Settings` class from `VY_*` environment
+  variables.
 - A setting MUST NOT switch off a control that Principle I or II requires, except as Principle
   I allows for local development.
 - Vy MUST have a switch that makes it decline every request, usable within minutes and without
-  building a new image.
+  building a new image. The switch MUST also stop whatever Vy would post with nobody asking:
+  a schedule, a note, a watch.
 - Microsoft's recommended path SHOULD be the default. A preview or unsupported path MUST be
   used only where a decision recorded in `PLAN.md` requires it, and notable decisions MUST be
   recorded there.
@@ -205,6 +267,10 @@ Tracking.
 - Microsoft Graph called over `httpx` with app-only tokens; Redis for shared metadata.
 - LLM providers through the `openai` SDK for OpenAI-compatible ones (Chat Completions or the
   Responses API) and the `anthropic` SDK for Anthropic.
+- Case data through an MCP server in front of the case system, over streamable HTTP, with
+  OAuth 2.0 access tokens fetched over `httpx`. The client is the `mcp` package, named and
+  justified under Principle VII in the plan that takes it, or a minimal client of Vy's own
+  over `httpx`.
 - The gates of Principle V are Ruff (lint and format; the `S` and `ASYNC` rule sets), pyright
   (installed with its Node), pytest with the coverage floor in `pyproject.toml`, gitleaks,
   Trivy and Semgrep. Ruff's line length SHOULD stay at 100.
@@ -252,4 +318,4 @@ Reviewers MUST check pull requests for compliance with the principles above, and
 complexity MUST be justified in the plan. Spec Kit artifacts live under `specs/` and are
 reviewed before the code they describe.
 
-**Version**: 1.3.0 | **Ratified**: 2026-12-10 | **Last Amended**: 2026-12-18
+**Version**: 1.4.0 | **Ratified**: 2026-12-10 | **Last Amended**: 2026-12-31
