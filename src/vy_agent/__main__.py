@@ -6,15 +6,20 @@ Subcommands:
     vy-agent probe      ask the health listener of this container (spec 002, phase 5)
     vy-agent manifest   fill the Teams app manifest from the settings (spec 002, phase 7)
 
-Until the delivery paths are built, `run` reads and checks the settings, says so in the log, and
-ends. A setting that is missing or invalid stops it with one line for each, which names the
-setting and its rule and never a value.
+`run` reads and checks the settings, then serves until it is told to stop. A setting that is
+missing or invalid stops it with one line for each, which names the setting and its rule and
+never a value. So does a setting that asks for a part of Vy that is not built yet: until phase 4
+of spec 002 Vy runs in the local mode alone, with no credentials and on loopback only. That mode
+is for a developer's machine, and in a cluster Vy refuses to start in it (FR-018).
 """
 
 import argparse
+import asyncio
 import sys
 from collections.abc import Sequence
 
+from vy_agent.app import not_built_yet, refused_here, serve
+from vy_agent.delivery.http.server import CantListenError
 from vy_agent.observability.logging import configure_logging, emit, install_exception_hooks
 from vy_agent.outbound.trust import forget_key_log
 from vy_agent.pod import new_pod_id
@@ -22,6 +27,10 @@ from vy_agent.settings import SERVICE_HINT, SettingsError, in_cluster, load_sett
 
 REFUSED_TO_START = 2
 NOT_BUILT_YET = 3
+CANT_LISTEN = (
+    "VY_HTTP_HOST, VY_HTTP_PORT: the messaging endpoint can't listen on this address; "
+    "another process may hold the port"
+)
 
 
 def run(env_file: str | None = ".env") -> int:
@@ -44,9 +53,26 @@ def run(env_file: str | None = ".env") -> int:
             print(SERVICE_HINT, file=sys.stderr)  # noqa: T201 - where a name nobody set comes from
         return REFUSED_TO_START
     configure_logging(level=settings.log_level, pod=pod, profile=settings.profile)
-    emit("starting", role="starting")
-    # No delivery path exists yet: phase 3 of spec 002 adds the HTTPS path, phase 6 the socket's.
-    emit("stopped", role="starting")
+    refused = refused_here(settings)
+    if refused is not None:
+        setting, reason = refused
+        emit("refused_to_start", level="error", setting=setting)
+        print(f"{setting}: {reason}", file=sys.stderr)  # noqa: T201 - what an operator reads first
+        return REFUSED_TO_START
+    missing = not_built_yet(settings)
+    if missing is not None:
+        setting, reason = missing
+        emit("refused_to_start", level="error", setting=setting)
+        print(f"{setting}: {reason}", file=sys.stderr)  # noqa: T201 - what an operator reads first
+        return NOT_BUILT_YET
+    try:
+        asyncio.run(serve(settings))
+    except CantListenError:
+        # The address could not be bound. The log has the line already; this is for a person.
+        # Any other error that leaves `serve`, at the start, while it serves or at the stop,
+        # is not this one and goes to the exception hook.
+        print(CANT_LISTEN, file=sys.stderr)  # noqa: T201 - what an operator reads first
+        return REFUSED_TO_START
     return 0
 
 

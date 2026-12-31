@@ -116,16 +116,20 @@ class CallGuard:
 
     def reply_address(self, address: str | None, hosts: HostSet, *, local_mode: bool) -> str:
         """The host of an activity's reply address, once the address has passed every rule: the
-        scheme is `https`, it carries no user information, its port is absent or 443, and its
-        host is one of the reply hosts exactly. In the local mode the hosts are loopback, and
-        `http` and any port are allowed for them alone."""
+        scheme is `https`, it carries no user information, no query and no fragment, its port is
+        absent or 443, and its host is one of the reply hosts exactly. In the local mode the
+        hosts are loopback, and `http` and any port are allowed for them alone."""
+        text = address or ""
         try:
-            parts = urlsplit(address or "")
+            parts = urlsplit(text)
             host, port = parts.hostname, parts.port
         except ValueError:
             raise self.refuse(hosts, None) from None
         schemes = {"http", "https"} if local_mode else {"https"}
         plain = parts.scheme in schemes and not parts.username and not parts.password
+        # No reply service's address has a query or a fragment, and the path of a reply is
+        # joined to this address: neither is let near that join.
+        plain = plain and "?" not in text and "#" not in text
         port_allowed = port in (None, 443) or (local_mode and is_loopback(host or ""))
         if not (plain and port_allowed and hosts.allows(host)):
             raise self.refuse(hosts, host)

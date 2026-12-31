@@ -1,16 +1,27 @@
 """The entry point: `vy-agent` and its subcommands."""
 
+import asyncio
 import json
 import os
+import socket
 import sys
 import threading
 
 import pytest
 
+from tests.standins.pod import free_port
 from vy_agent import __main__ as entry
 from vy_agent.__main__ import main
+from vy_agent.app import serve
 from vy_agent.pod import new_pod_id
 from vy_agent.settings import Settings
+
+
+async def _serve_and_stop_at_once(settings: Settings) -> None:
+    """Vy as `main` runs it, told to stop as soon as it has started."""
+    stop = asyncio.Event()
+    stop.set()
+    await serve(settings, stop=stop)
 
 
 @pytest.fixture(autouse=True)
@@ -18,6 +29,9 @@ def clean_environment(monkeypatch: pytest.MonkeyPatch) -> None:
     for name in list(os.environ):
         if name.startswith("VY_"):
             monkeypatch.delenv(name)
+    monkeypatch.setenv("VY_HTTP_PORT", str(free_port()))
+    # `main` serves until a signal comes. Here it is told to stop at once.
+    monkeypatch.setattr(entry, "serve", _serve_and_stop_at_once)
     # Vy installs its exception hooks when it starts; Python's own go back after each test.
     monkeypatch.setattr(sys, "excepthook", sys.excepthook)
     monkeypatch.setattr(threading, "excepthook", threading.excepthook)
@@ -31,8 +45,100 @@ def _events(text: str) -> list[dict[str, object]]:
 def test_with_no_settings_vy_starts_in_the_local_mode(capsys: pytest.CaptureFixture[str]) -> None:
     assert main([], env_file=None) == 0
     events = _events(capsys.readouterr().out)
-    assert [event["event"] for event in events] == ["starting", "stopped"]
-    assert events[0]["pod"] == events[1]["pod"]
+    assert [event["event"] for event in events] == [
+        "starting",
+        "started",
+        "stopping",
+        "counts",
+        "stopped",
+    ]
+    assert len({event["pod"] for event in events}) == 1
+    assert (events[0]["role"], events[1]["role"], events[-1]["role"]) == (
+        "starting",
+        "serving",
+        "serving",
+    )
+
+
+def test_a_bot_with_credentials_is_refused_until_its_guards_are_built(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # Nothing of Vy may face Teams before the token and tenant checks exist (spec 002, phase 4).
+    monkeypatch.setenv("VY_CLIENT_ID", "11111111-1111-4111-8111-111111111111")
+    monkeypatch.setenv("VY_TENANT_ID", "22222222-2222-4222-8222-222222222222")
+    monkeypatch.setenv("VY_CLIENT_SECRET", "made-up-secret-5a9f")
+    monkeypatch.setenv("VY_ALLOWED_CONVERSATIONS", "19:0123456789abcdef@thread.v2")
+    assert main([], env_file=None) == 3
+    captured = capsys.readouterr()
+    (line,) = _events(captured.out)
+    assert (line["event"], line["setting"], line["level"]) == (
+        "refused_to_start",
+        "VY_CLIENT_ID",
+        "error",
+    )
+    # The settings were read, so the line says which agent wrote it (FR-074).
+    assert line["profile"] == "assistant"
+    assert "VY_CLIENT_ID: Vy does not run with a bot's credentials yet" in captured.err
+    assert "made-up-secret-5a9f" not in captured.out + captured.err
+
+
+def test_a_decline_file_is_refused_until_the_switch_is_built(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # A switch that is set and not read would be believed to work.
+    monkeypatch.setenv("VY_DECLINE_FILE", "/nonexistent/decline")
+    assert main([], env_file=None) == 3
+    captured = capsys.readouterr()
+    assert [event["setting"] for event in _events(captured.out)] == ["VY_DECLINE_FILE"]
+    assert "VY_DECLINE_FILE: the decline switch is not built yet" in captured.err
+
+
+def test_a_port_that_is_taken_stops_vy_and_names_the_settings(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    with socket.socket() as taken:
+        taken.bind(("127.0.0.1", 0))
+        taken.listen()
+        monkeypatch.setenv("VY_HTTP_PORT", str(taken.getsockname()[1]))
+        assert main([], env_file=None) == 2
+    captured = capsys.readouterr()
+    events = _events(captured.out)
+    assert [event["setting"] for event in events if event["event"] == "refused_to_start"] == [
+        "VY_HTTP_PORT"
+    ]
+    assert events[-1]["event"] == "stopped"
+    assert events[-1]["role"] == "starting"
+    assert "VY_HTTP_HOST, VY_HTTP_PORT: the messaging endpoint can't listen" in captured.err
+
+
+def test_an_error_that_is_not_the_address_is_not_reported_as_a_port_that_is_taken(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # `serve` is the start, the hours of serving and the stop. An error of the network that
+    # leaves it, as one may when a connection is closed at the stop, is not a refusal to start.
+    async def fails(settings: Settings) -> None:
+        raise ConnectionResetError("made-up")
+
+    monkeypatch.setattr(entry, "serve", fails)
+    with pytest.raises(ConnectionResetError):
+        main([], env_file=None)
+    assert "can't listen" not in capsys.readouterr().err
+
+
+def test_with_no_credentials_vy_refuses_to_start_in_a_cluster(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # Principle I, FR-018: the local mode takes activities from anyone who reaches it.
+    monkeypatch.setenv("KUBERNETES_SERVICE_HOST", "10.0.0.1")
+    assert main([], env_file=None) == 2
+    captured = capsys.readouterr()
+    (line,) = _events(captured.out)
+    assert (line["event"], line["setting"], line["level"]) == (
+        "refused_to_start",
+        "VY_CLIENT_ID",
+        "error",
+    )
+    assert "VY_CLIENT_ID: Vy has no credentials and is in a cluster" in captured.err
 
 
 def test_the_lines_of_a_start_say_which_agent_wrote_them(

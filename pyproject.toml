@@ -195,4 +195,7 @@ forbidden_modules = [
     # Not adapters, and not the core's to read either: the core is given what it needs.
     "vy_agent.settings",
     "vy_agent.pod",
+    # The composition root and the entry point, which join every adapter to the core.
+    "vy_agent.app",
+    "vy_agent.__main__",
 ]

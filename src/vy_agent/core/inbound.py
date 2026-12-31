@@ -102,6 +102,10 @@ class Inbound:
     timestamp: datetime | None = None
     reply_host: str | None = None
     arrival: Arrival | None = None
+    # When the pod received it, set by the path: by the pod's clock, for the delay since Teams'
+    # timestamp, and as a reading of its monotonic clock, for the times of FR-028.
+    received_at: datetime | None = None
+    received_tick: float | None = None
 
 
 @dataclass(frozen=True, slots=True)

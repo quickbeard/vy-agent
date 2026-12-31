@@ -1,4 +1,5 @@
-"""What every test shares: Vy's log, captured, with a field outside the contract's list an error."""
+"""What every test shares: Vy's log, captured, with a field outside the contract's list an error,
+and a process that is in no cluster."""
 
 import io
 import json
@@ -28,6 +29,13 @@ class CapturedLog:
 
     def events(self, name: str) -> list[dict[str, object]]:
         return [line for line in self.lines if line["event"] == name]
+
+
+@pytest.fixture(autouse=True)
+def not_in_a_cluster(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A runner may itself be a pod. No test is in a cluster unless it says so, so that the
+    suite gives one result wherever it runs (FR-018)."""
+    monkeypatch.delenv("KUBERNETES_SERVICE_HOST", raising=False)
 
 
 @pytest.fixture(autouse=True)
