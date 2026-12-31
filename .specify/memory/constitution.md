@@ -21,15 +21,17 @@ Vy reads people's conversations, so access and disclosure are the first design c
   read it and MUST NOT be posted to the chat. If it cannot be delivered privately, Vy MUST say
   so in a notice that carries no content, and MUST NOT send the summary.
 - Case data is anything read from a case system, a case's fields, its alerts, its timeline,
-  and anything Vy writes from it: an answer, a note of what changed. Two things read from a
-  case system are not case data: a case's reference, which is an ID whose form code checks,
-  and the time of a case's last change. Case data MUST be shown only in the requester's
-  one-on-one chat with the agent that read it, or in a conversation where that agent is
-  installed and every member is an internal user of the tenant; and only at the request of one
-  of that agent's users, or for a schedule that such a person set, while they remain one and
-  a member of that conversation. In a conversation it is posted for every member to read,
-  which is the requester's choice, as if they had pasted it. Case data MUST be sent only to an
-  LLM provider whose approval covers case data.
+  and anything Vy writes from it: an answer, a note of what changed. Three things read from a
+  case system are not case data: a case's reference, which is an ID whose form code checks;
+  the time of a case's last change; and the outcome of a read, as one of a fixed set of
+  words. Case data MUST be shown only in the requester's one-on-one chat with the agent that
+  read it, or in a conversation where that agent is installed and every member is an internal
+  user of the tenant; and only at the request of one of that agent's users, or for a schedule
+  that such a person set, while they remain one and a member of that conversation. In a
+  conversation it is posted for every member to read, which is the requester's choice, as if
+  they had pasted it. Case data MUST be sent only to an LLM provider whose approval covers
+  case data. The investigator sends a case system a case's reference and values that code
+  sets, such as a time or a limit, and never text read from a conversation.
 - Vy runs as one of two agents, each run separately, with its own identity, credentials,
   shared state and LLM settings: the assistant, which a deployment may make available to
   everyone, and the investigator, which answers a list of people. Case data MUST be read,
@@ -42,12 +44,14 @@ Vy reads people's conversations, so access and disclosure are the first design c
   asking, so this list is what decides at whose request a case is read.
 - An agent MUST NOT send its own posts to an LLM provider, nor the other agent's, nor what a
   quoted reply or a forward carries of either. A quote or a forward whose author can't be
-  established MUST be dropped as if it were. What a person retypes or pastes, or sends to an
-  agent as their own request with no author named, is that person's message; no rule of Vy's
-  can tell it apart, so a provider's approval covers it. Code MAY read an agent's post where
-  it has a fixed form, as the confirmation of a task has, with nothing of it reaching a
-  model: the post itself, known as the agent's by the author the channel gives, never a
-  quote, a forward or a message that copies the form.
+  established MUST be dropped as an agent's post is. What a person retypes or pastes, or
+  sends to an agent as their own request with no author named, is that person's message; no
+  rule of Vy's can tell it apart. So the approval of every provider that receives
+  conversation content MUST cover what people paste into a conversation, alerts and case
+  details among it, and the deployment's record MUST say so in those words. Code MAY read an
+  agent's post where it has a fixed form, as the confirmation of a task has, with nothing of
+  it reaching a model: the post itself, known as the agent's by the author the channel
+  gives, never a quote, a forward or a message that copies the form.
 - Permissions MUST be the least that a feature needs: resource-specific consent (RSC) scoped
   to the chats and teams Vy is installed in, never a tenant-wide permission where RSC exists.
   The investigator's client at a case system MUST be granted that system's read tools only,
@@ -112,9 +116,11 @@ manipulate it.
   intents and its arguments, or into "none of these". The interpreter MUST see only the
   requester's own messages to Vy, as delimited data, never other content. Code MUST validate
   the arguments; a person MUST be identified by a mention in the message, or as the requester
-  by the sender's ID, never by a name the model produced. Whether the person may do what the
-  intent asks MUST be decided by code, never by the model, and a command and the plain-language
-  request for the same thing MUST reach the same handler.
+  by the sender's ID, never by a name the model produced, and a case by a reference that code
+  finds in the requester's own message, or by the conversation's focus case, never by one the
+  model produced. Whether the person may do what the intent asks MUST be decided by code,
+  never by the model, and a command and the plain-language request for the same thing MUST
+  reach the same handler.
 - An interpreted request that would post to a conversation, show content to anyone but the
   requester, or change stored state other than the requester's own preferences MUST be
   confirmed by the requester before Vy acts. A command needs no confirmation.
@@ -320,8 +326,9 @@ Tracking.
 
 This constitution supersedes other practices in the repository.
 
-The content rules admit no deviation: Principles I and II, and the no-content rules of
-Principles IV and VI. A plan that conflicts with one of them MUST be changed, or this
+The content rules admit no deviation: Principles I and II; the rules of Principles IV and VI
+that keep content and case data out of stores and telemetry; and Principle VI's record of
+every read of case data. A plan that conflicts with one of them MUST be changed, or this
 constitution amended first. Any other MUST may be departed from only when the plan's
 Complexity Tracking records the deviation, its reason and the simpler alternative that was
 rejected, and a reviewer other than the author approves it. A deviation recorded and approved

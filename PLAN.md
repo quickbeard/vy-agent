@@ -232,6 +232,8 @@ Group B depends on each deployment's case system and its owners (§9), and it is
 - Principle I's scope names chats only: RSC "scoped to the chats Vy is installed in", and dev and staging bots "only in designated test chats". Channels use RSC scoped to a team (§1, **Channels**), and dev bots need test teams, so both become chats and teams. The rule's intent is unchanged.
 - Principle VII: the off switch makes Vy "decline every request", but watches, stale-task nudges and scheduled briefs post without anyone asking (group D). The switch also stops every schedule, as the plan already says. It rides in the same amendment so open specs and plans are re-checked once.
 
+The amendment's reviews added to this list, and the constitution states what they added: what read from a case system is not case data; the rules that keep real case data out of the repository, and a dev, staging or local investigator on synthetic cases; what is done with a quote or a forward whose author can't be established; what the investigator may send a case system; how a case is identified in a request; and the record of every read, which no setting switches off.
+
 No rule can stop analysts pasting alerts, log lines and case details into an incident conversation, and in a SOC they do so all the time: chat content is case data in practice. So a deployment approves its provider for incident conversations including pasted alerts and case details, in those words (§4.1), not for chat content alone.
 
 ### Phase 1b: late joiners
