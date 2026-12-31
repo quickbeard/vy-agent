@@ -51,11 +51,13 @@ class Admission(StrEnum):
 
 
 class Outcome(StrEnum):
-    """The result of steps 5 to 9 of the order of checks (data-model.md, `Outcome`)."""
+    """The result of steps 5 to 9 of the order of checks, with step 6a (data-model.md,
+    `Outcome`)."""
 
     NOT_A_MESSAGE = "not_a_message"
     EDIT = "edit"
     UNADDRESSED = "unaddressed"
+    NOT_A_USER = "not_a_user"
     NO_ID = "no_id"
     DUPLICATE = "duplicate"
     DECLINED = "declined"
@@ -88,6 +90,9 @@ class Inbound:
     id: str | None = None
     tenant_id: str | None = None
     sender_id: str | None = None
+    # The sender's directory object ID, in lower case: what the investigator's list of users
+    # holds (FR-073). In this feature it is in no log, count or shared state.
+    sender_object_id: str | None = field(default=None, repr=False)
     recipient_id: str | None = None
     mentioned_ids: tuple[str, ...] = ()
     own_mention_texts: tuple[str, ...] = ()
@@ -109,3 +114,6 @@ class Request:
     conversation_id: str
     conversation_kind: ConversationKind
     text: str = field(repr=False)
+    # `Inbound.sender_object_id`, for a handler that must check who asked a second time. A
+    # handler compares it; in this feature nothing writes it to a log, a count or shared state.
+    requester_object_id: str | None = field(default=None, repr=False)

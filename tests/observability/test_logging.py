@@ -20,6 +20,7 @@ from vy_agent.observability.logging import (
     install_exception_hooks,
     where_raised,
 )
+from vy_agent.settings import log_name
 
 MARKER = "marker-5c1e"
 
@@ -33,6 +34,63 @@ def test_a_line_is_json_with_when_level_event_and_pod_first(log: CapturedLog) ->
     assert line["pod"] == "test-pod"
     assert str(line["at"]).endswith("Z")
     assert (line["activity"], line["outcome"], line["ack_ms"]) == ("1798150291475", "handled", 3)
+
+
+def test_every_line_written_once_the_settings_are_read_carries_its_profile() -> None:
+    stream = io.StringIO()
+    configure_logging(pod="pod-1", profile="investigator", stream=stream, strict=True)
+    emit("starting", role="starting")
+    emit("counts", counts={"duplicates": 1})
+    logging.getLogger("some_library").error("refused input: %s", MARKER)
+    lines = [json.loads(line) for line in stream.getvalue().splitlines()]
+    assert [line["event"] for line in lines] == ["starting", "counts", "library_error"]
+    assert all(line["profile"] == "investigator" for line in lines)
+    assert list(lines[0])[:5] == ["at", "level", "event", "pod", "profile"]
+
+
+def test_a_line_written_before_the_settings_are_read_carries_the_pod_alone(
+    log: CapturedLog,
+) -> None:
+    # The log is set up before the settings are read, with no profile yet (FR-074).
+    emit("refused_to_start", level="error", setting="VY_PROFILE")
+    assert "profile" not in log.lines[0]
+    assert log.lines[0]["pod"] == "test-pod"
+
+
+def test_a_profile_vy_does_not_have_is_not_written() -> None:
+    stream = io.StringIO()
+    configure_logging(pod="pod-1", profile="a third agent", stream=stream)
+    emit("starting")
+    line = json.loads(stream.getvalue())
+    assert "profile" not in line
+    assert line["withheld"] == ["profile"]
+
+
+@pytest.mark.usefixtures("hooks")
+def test_a_plain_threads_line_carries_the_profile_too() -> None:
+    stream = io.StringIO()
+    configure_logging(pod="pod-1", profile="assistant", stream=stream, strict=True)
+
+    def fail() -> None:
+        raise KeyError(MARKER)
+
+    thread = threading.Thread(target=fail)
+    thread.start()
+    thread.join()
+    line = json.loads(stream.getvalue())
+    assert (line["event"], line["profile"], line["pod"]) == ("unhandled", "assistant", "pod-1")
+
+
+@pytest.mark.parametrize(
+    "name", ["VY_CASE_MCP_URL", "vy_case_token_url", "VY_CASE_" + "X" * 70, "vy_case_mcp.port"]
+)
+def test_the_name_the_settings_give_the_log_has_the_logs_own_form(
+    log: CapturedLog, name: str
+) -> None:
+    # The form of a setting's name is written in two modules. This holds them together.
+    emit("refused_to_start", level="error", setting=log_name(name))
+    assert str(log.lines[0]["setting"]).startswith("VY_CASE_")
+    assert "withheld" not in log.lines[0]
 
 
 def test_a_field_that_is_none_is_left_out(log: CapturedLog) -> None:
