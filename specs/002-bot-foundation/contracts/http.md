@@ -22,7 +22,7 @@ Only when `VY_DELIVERY` is `http` (FR-040). Address: `VY_HTTP_HOST`, `VY_HTTP_PO
 | `413` | the body is over the limit; refused before it is read in full (FR-068) |
 | `501` | an invoke, which this feature does not handle |
 
-No answer carries content from the activity or a reason beyond its status. A request the server can't read as HTTP at all, such as one with a malformed length, never reaches Vy's route: the server answers it `400` itself, with its own fixed phrase and nothing of the request, and it is not counted. A caller that hangs up before its body is whole is counted as a rejection, with no line.
+No answer carries content from the activity or a reason beyond its status. A request whose head the server can't read as HTTP, such as one with a malformed length, never reaches Vy's route: the server answers it `400` itself, with its own fixed phrase and nothing of the request, and it is not counted. A caller that hangs up before its body is whole is counted as a rejection, with no line. So is a request whose head is good and whose body's framing then breaks, as a malformed chunk does: the server answers that one itself in the same way, and Vy's route, which had begun to read the body, counts it.
 
 ## The health listener
 

@@ -284,3 +284,51 @@ async def test_a_caller_that_hangs_up_before_its_body_is_whole_is_a_count_and_no
     assert log.lines == []
     assert len(app.inflight) == 0
     await app.clients.close()
+
+
+async def _raw(pod: RunningPod, request: bytes) -> bytes:
+    """What the pod answers to bytes sent as they are, read until it closes or goes quiet."""
+    reader, writer = await asyncio.open_connection("127.0.0.1", pod.app.delivery.port)
+    writer.write(request)
+    await writer.drain()
+    try:
+        async with asyncio.timeout(2):
+            answer = await reader.read(4096)
+    except TimeoutError:
+        answer = b""
+    writer.close()
+    return answer
+
+
+async def test_a_request_whose_head_can_not_be_read_is_the_servers_to_answer_and_is_not_counted(
+    pod: RunningPod, log: CapturedLog
+) -> None:
+    # contracts/http.md: it never reaches Vy's route.
+    head = b"POST /api/messages HTTP/1.1\r\nHost: vy.test\r\nContent-Length: made-up-marker\r\n\r\n"
+    answer = await _raw(pod, head)
+    assert answer.startswith(b"HTTP/1.1 400")
+    assert b"made-up-marker" not in answer
+    assert pod.app.counts.snapshot() == {}
+    assert log.events("library_error") == []
+    assert "made-up-marker" not in log.text
+
+
+async def test_a_good_head_and_a_body_whose_framing_breaks_is_counted_like_a_hang_up(
+    pod: RunningPod, log: CapturedLog
+) -> None:
+    # contracts/http.md: the server answers it itself, and the route, which had begun to read
+    # the body, counts it. No line, and nothing of the request in the answer.
+    request = (
+        b"POST /api/messages HTTP/1.1\r\nHost: vy.test\r\nContent-Type: application/json\r\n"
+        b"Transfer-Encoding: chunked\r\n\r\nzz\r\nmade-up-marker\r\n"
+    )
+    answer = await _raw(pod, request)
+    assert answer.startswith(b"HTTP/1.1 400")
+    assert b"made-up-marker" not in answer
+    await until(lambda: pod.app.counts.value("rejected", reason="not_an_activity") == 1)
+    assert pod.app.counts.total("activities") == 0
+    assert log.events("library_error") == []
+    assert "made-up-marker" not in log.text
+    # The pod goes on serving.
+    assert await pod.send(group_message("echo hello")) == 202
+    assert pod.replies == ["hello"]
