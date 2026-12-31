@@ -43,6 +43,23 @@ def test_a_request_carries_the_requesters_directory_object_id_or_none() -> None:
     assert with_id.requester_object_id == ANALYST
 
 
+def test_a_directory_object_id_is_not_in_what_either_type_shows_of_itself() -> None:
+    # A message's text is kept out of `repr` already. A later handler that puts a request into
+    # an error's message must not carry the ID there either.
+    inbound = _inbound(sender_object_id=ANALYST)
+    request = Request(
+        activity_id="1798150291475",
+        requester_id="29:1abcDEF-user_id-with:colon",
+        conversation_id=inbound.conversation_id,
+        conversation_kind=inbound.conversation_kind,
+        text="hello",
+        requester_object_id=ANALYST,
+    )
+    assert ANALYST not in repr(inbound)
+    assert ANALYST not in repr(request)
+    assert ANALYST not in f"{request}"
+
+
 def test_a_refused_sender_is_an_outcome_of_its_own_between_unaddressed_and_the_claim() -> None:
     order = list(Outcome)
     assert Outcome.NOT_A_USER == "not_a_user"

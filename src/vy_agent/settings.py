@@ -363,14 +363,28 @@ def _check(settings: Settings) -> list[str]:
     return lines
 
 
-def _names_set(env_file: str | None) -> list[str]:
-    """Every name that is set, in the environment and in the settings file, as it was found. A
-    value that is empty or only white space is not set."""
-    found = dict(os.environ)
+def _values_set(env_file: str | None) -> dict[str, str]:
+    """Every name that has a value, in the environment or in the settings file, as it was found.
+
+    A value that is empty or only white space is not one. So a name left empty in the
+    environment does not hide the same name set in the file: the settings class reads the pair
+    the same way, dropping the empty variable and taking the file's.
+    """
+    found = {name: value for name, value in os.environ.items() if value.strip()}
     if env_file is not None and Path(env_file).is_file():
         for name, value in dotenv_values(env_file).items():
-            found.setdefault(name, value or "")
-    return [name for name, value in found.items() if value.strip()]
+            if value and value.strip():
+                found.setdefault(name, value)
+    return found
+
+
+def _profile_as_set(env_file: str | None) -> str | None:
+    """The profile as the environment and the settings file give it, for when the settings
+    class refused something else. None when the profile itself is what it refused."""
+    for name, value in _values_set(env_file).items():
+        if name.upper() == "VY_PROFILE":
+            return value if value in _REFUSED else None
+    return "assistant"
 
 
 def _other_profiles_settings(profile: str, env_file: str | None) -> list[str]:
@@ -378,7 +392,7 @@ def _other_profiles_settings(profile: str, env_file: str | None) -> list[str]:
     are compared without regard to letter case, as the settings class reads them."""
     whole, starts = _REFUSED[profile]
     lines = []
-    for name in _names_set(env_file):
+    for name in _values_set(env_file):
         upper = name.upper()
         if upper in whole or upper.startswith(starts):
             lines.append(
@@ -409,7 +423,13 @@ def load_settings(env_file: str | None = ".env") -> Settings:
     try:
         settings = Settings(_env_file=env_file)  # pyright: ignore[reportCallIssue]  # pydantic-settings' own argument
     except ValidationError as error:
-        raise SettingsError(_from_validation(error)) from None
+        lines = _from_validation(error)
+        # The other profile's names are looked for here too, so that an operator sees in one
+        # start what would otherwise take two.
+        profile = _profile_as_set(env_file)
+        if profile is not None:
+            lines += _other_profiles_settings(profile, env_file)
+        raise SettingsError(lines) from None
     lines = _check(settings) + _other_profiles_settings(settings.profile, env_file)
     if lines:
         raise SettingsError(lines)

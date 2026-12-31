@@ -36,7 +36,11 @@ class Everyone:
 
 
 def users_for(settings: Settings) -> Users:
-    """The check of users for these settings."""
-    if settings.profile == "investigator" and not settings.local_mode:
-        return AllowedUsers(settings.agent_allowed_users)
-    return Everyone()
+    """The check of users for these settings.
+
+    The two cases that pass everyone are named, and the list is what is left: a case nobody
+    thought of then meets a list, and an empty list answers no one.
+    """
+    if settings.profile == "assistant" or settings.local_mode:
+        return Everyone()
+    return AllowedUsers(settings.agent_allowed_users)

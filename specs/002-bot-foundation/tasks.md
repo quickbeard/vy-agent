@@ -163,7 +163,7 @@ Single project in the src layout: `src/vy_agent/`, `tests/`, `scripts/`, `teams/
 
 ### Implementation for User Story 3
 
-- [ ] T061 [US3] Run the check at start and fetch the first token before Vy listens, in `src/vy_agent/app.py` (FR-020, FR-044, R5, R7)
+- [ ] T061 [US3] Run the check at start and fetch the first token before Vy listens, in `src/vy_agent/app.py`; its refusal to start over a host is written once the settings are read, so its test holds that the line carries the profile, where one over a setting carries the pod alone (FR-020, FR-044, FR-074, R5, R7)
 - [ ] T062 [US3] Implement the health listener, the readiness computed from state and the `probe` subcommand in `src/vy_agent/health.py` and `src/vy_agent/__main__.py`, with the profile in both answers (FR-027, FR-038, FR-074, R16, contracts/http.md)
 - [ ] T063 [US3] Implement the stop: the handler in the first statements of `src/vy_agent/__main__.py`, and the stop sequence with one budget in `src/vy_agent/app.py` and `src/vy_agent/delivery/http/server.py` (FR-025, FR-026, FR-039, R17)
 - [ ] T064 [US3] Write `Dockerfile` and `.dockerignore`: two stages, base images pinned by digest, `tini` as the entry point, a numeric user without root rights, no `pip`, no secret (FR-030, R21)

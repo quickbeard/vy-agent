@@ -92,7 +92,7 @@ class Inbound:
     sender_id: str | None = None
     # The sender's directory object ID, in lower case: what the investigator's list of users
     # holds (FR-073). In this feature it is in no log, count or shared state.
-    sender_object_id: str | None = None
+    sender_object_id: str | None = field(default=None, repr=False)
     recipient_id: str | None = None
     mentioned_ids: tuple[str, ...] = ()
     own_mention_texts: tuple[str, ...] = ()
@@ -116,4 +116,4 @@ class Request:
     text: str = field(repr=False)
     # `Inbound.sender_object_id`, for a handler that must check who asked a second time. A
     # handler compares it; in this feature nothing writes it to a log, a count or shared state.
-    requester_object_id: str | None = None
+    requester_object_id: str | None = field(default=None, repr=False)

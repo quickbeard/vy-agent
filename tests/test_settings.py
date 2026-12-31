@@ -628,6 +628,53 @@ def test_a_setting_left_empty_or_blank_is_not_set(
     assert load_settings(env_file=str(env_file)).profile == "assistant"
 
 
+def test_a_name_left_empty_in_the_environment_does_not_hide_it_in_the_settings_file(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # The settings class drops an empty variable and reads the file. The refusal must read the
+    # pair the same way, or the assistant starts with a case setting in its file.
+    env_file = tmp_path / ".env"
+    env_file.write_text(
+        f"VY_CASE_MCP_URL=https://cases.example.test\nVY_AGENT_ALLOWED_USERS={ANALYST}\n"
+    )
+    monkeypatch.setenv("VY_CASE_MCP_URL", "")
+    monkeypatch.setenv("VY_AGENT_ALLOWED_USERS", "   ")
+    with pytest.raises(SettingsError) as caught:
+        load_settings(env_file=str(env_file))
+    assert [line.partition(":")[0] for line in caught.value.lines] == [
+        "VY_AGENT_ALLOWED_USERS",
+        "VY_CASE_MCP_URL",
+    ]
+
+
+def test_one_start_shows_a_wrong_value_and_the_other_profiles_names(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # A namespace with a Service named `vy-http` and one named `vy-case-mcp` sets both.
+    lines = refused(
+        monkeypatch,
+        VY_HTTP_PORT="tcp://10.0.0.7:3978",
+        VY_CASE_MCP_SERVICE_HOST="10.0.0.9",
+    )
+    assert [line.partition(":")[0] for line in lines] == [
+        "VY_HTTP_PORT",
+        "VY_CASE_MCP_SERVICE_HOST",
+    ]
+
+
+def test_when_the_profile_itself_is_refused_no_other_name_is_judged_by_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    lines = refused(monkeypatch, VY_PROFILE="a third agent", VY_CASE_MCP_URL="https://x.test")
+    assert lines == ["VY_PROFILE: must be assistant or investigator"]
+    # Told in lower case in the settings file's own way, the profile is still the one named.
+    monkeypatch.setenv("VY_PROFILE", "")
+    monkeypatch.setenv("vy_profile", "investigator")
+    monkeypatch.setenv("VY_HTTP_PORT", "not-a-port")
+    names = [line.partition(":")[0] for line in refused(monkeypatch)]
+    assert names == ["VY_HTTP_PORT"]
+
+
 @pytest.mark.parametrize(
     ("name", "logged"),
     [

@@ -85,6 +85,18 @@ def test_the_local_mode_passes_everyone_whatever_the_list_says(
     assert users.allows(None)
 
 
+def test_a_profile_nobody_thought_of_meets_the_list_and_not_everyone(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The cases that pass everyone are the two that are named. Anything else answers its list,
+    # and an empty list answers no one.
+    settings = _settings(monkeypatch, VY_ALLOWED_CONVERSATIONS="19:a@thread.v2", **BOT)
+    odd = settings.model_copy(update={"profile": "a third agent"})
+    users = users_for(odd)
+    assert isinstance(users, AllowedUsers)
+    assert not users.allows(ANALYST)
+
+
 @pytest.mark.parametrize("users", [AllowedUsers([ANALYST]), Everyone()])
 def test_both_are_what_the_core_asks_for(users: Users) -> None:
     assert isinstance(users.allows(ANALYST), bool)

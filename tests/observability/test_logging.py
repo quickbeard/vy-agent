@@ -20,6 +20,7 @@ from vy_agent.observability.logging import (
     install_exception_hooks,
     where_raised,
 )
+from vy_agent.settings import log_name
 
 MARKER = "marker-5c1e"
 
@@ -78,6 +79,18 @@ def test_a_plain_threads_line_carries_the_profile_too() -> None:
     thread.join()
     line = json.loads(stream.getvalue())
     assert (line["event"], line["profile"], line["pod"]) == ("unhandled", "assistant", "pod-1")
+
+
+@pytest.mark.parametrize(
+    "name", ["VY_CASE_MCP_URL", "vy_case_token_url", "VY_CASE_" + "X" * 70, "vy_case_mcp.port"]
+)
+def test_the_name_the_settings_give_the_log_has_the_logs_own_form(
+    log: CapturedLog, name: str
+) -> None:
+    # The form of a setting's name is written in two modules. This holds them together.
+    emit("refused_to_start", level="error", setting=log_name(name))
+    assert str(log.lines[0]["setting"]).startswith("VY_CASE_")
+    assert "withheld" not in log.lines[0]
 
 
 def test_a_field_that_is_none_is_left_out(log: CapturedLog) -> None:
