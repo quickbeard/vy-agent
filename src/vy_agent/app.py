@@ -23,13 +23,14 @@ from vy_agent.core.handling import Handling
 from vy_agent.core.inflight import InFlight
 from vy_agent.core.ports import SwitchState
 from vy_agent.delivery.http.messaging import HttpDelivery
+from vy_agent.delivery.http.server import CantListenError
 from vy_agent.guards.users import users_for
 from vy_agent.observability.counts import Counts
 from vy_agent.observability.logging import Arrivals, Events, emit
 from vy_agent.outbound.hosts import CallGuard, reply_hosts
 from vy_agent.outbound.reply import ReplyClients
 from vy_agent.outbound.sign_in import SignIn
-from vy_agent.settings import STOP_MARGIN_SECONDS, Settings
+from vy_agent.settings import STOP_MARGIN_SECONDS, Settings, in_cluster
 from vy_agent.state.fallback import FallbackStore
 from vy_agent.state.keys import Keys
 from vy_agent.state.local_store import LocalStore
@@ -53,6 +54,28 @@ def not_built_yet(settings: Settings) -> tuple[str, str] | None:
     if settings.decline_file is not None:
         return "VY_DECLINE_FILE", "the decline switch is not built yet (spec 002, phase 4)"
     return None
+
+
+def refused_here(settings: Settings) -> tuple[str, str] | None:
+    """The setting and the line of a refusal to serve where this process runs, or None. With no
+    credentials Vy takes activities from anyone who reaches it, so the local mode is for a
+    developer's machine and is refused in a cluster (Principle I, FR-018). The fuller
+    detection, and a module of its own for the local mode's refusals, are phase 4's."""
+    if settings.local_mode and in_cluster():
+        return (
+            "VY_CLIENT_ID",
+            "Vy has no credentials and is in a cluster: the local mode is for a developer's "
+            "machine (FR-018)",
+        )
+    return None
+
+
+class RefusedHereError(Exception):
+    """These settings are not served where this process runs. `setting` names which."""
+
+    def __init__(self, setting: str) -> None:
+        super().__init__(setting)
+        self.setting = setting
 
 
 class NotBuiltYetError(Exception):
@@ -145,13 +168,14 @@ class App:
             app_id=settings.client_id,
             inflight=self.inflight,
             counts=self.counts,
+            local_mode=settings.local_mode,
         )
         self._background: list[asyncio.Task[Any]] = []
         self.role = STARTING
 
     async def start(self) -> None:
-        """Starts Vy. Returns once it takes activities. Raises OSError when the messaging
-        endpoint's address can't be bound."""
+        """Starts Vy. Returns once it takes activities. Raises CantListenError when the
+        messaging endpoint's address can't be bound."""
         emit("starting", role=self.role)
         loop = asyncio.get_running_loop()
         # The counts' line, at an interval and once more at the stop (R18).
@@ -195,9 +219,13 @@ class App:
 
 async def serve(settings: Settings, *, stop: asyncio.Event | None = None) -> None:
     """Runs Vy until it is told to stop: by SIGTERM or Ctrl+C, or by `stop` where a caller
-    gives one. Raises OSError when the messaging endpoint's address can't be bound, and
-    NotBuiltYetError for settings Vy can't serve yet: that refusal is made here as well as by
-    the entry point, so that it does not rest on one caller."""
+    gives one. Raises CantListenError when the messaging endpoint's address can't be bound,
+    RefusedHereError for the local mode in a cluster, and NotBuiltYetError for settings Vy
+    can't serve yet: the two refusals are made here as well as by the entry point, so that
+    neither rests on one caller."""
+    refused = refused_here(settings)
+    if refused is not None:
+        raise RefusedHereError(refused[0])
     missing = not_built_yet(settings)
     if missing is not None:
         raise NotBuiltYetError(missing[0])
@@ -213,7 +241,7 @@ async def serve(settings: Settings, *, stop: asyncio.Event | None = None) -> Non
     try:
         try:
             await app.start()
-        except OSError:
+        except CantListenError:
             emit("refused_to_start", level="error", setting="VY_HTTP_PORT")
             raise
         await told.wait()

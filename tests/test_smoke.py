@@ -111,6 +111,36 @@ def test_a_port_that_is_taken_stops_vy_and_names_the_settings(
     assert "VY_HTTP_HOST, VY_HTTP_PORT: the messaging endpoint can't listen" in captured.err
 
 
+def test_an_error_that_is_not_the_address_is_not_reported_as_a_port_that_is_taken(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # `serve` is the start, the hours of serving and the stop. An error of the network that
+    # leaves it, as one may when a connection is closed at the stop, is not a refusal to start.
+    async def fails(settings: Settings) -> None:
+        raise ConnectionResetError("made-up")
+
+    monkeypatch.setattr(entry, "serve", fails)
+    with pytest.raises(ConnectionResetError):
+        main([], env_file=None)
+    assert "can't listen" not in capsys.readouterr().err
+
+
+def test_with_no_credentials_vy_refuses_to_start_in_a_cluster(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # Principle I, FR-018: the local mode takes activities from anyone who reaches it.
+    monkeypatch.setenv("KUBERNETES_SERVICE_HOST", "10.0.0.1")
+    assert main([], env_file=None) == 2
+    captured = capsys.readouterr()
+    (line,) = _events(captured.out)
+    assert (line["event"], line["setting"], line["level"]) == (
+        "refused_to_start",
+        "VY_CLIENT_ID",
+        "error",
+    )
+    assert "VY_CLIENT_ID: Vy has no credentials and is in a cluster" in captured.err
+
+
 def test_the_lines_of_a_start_say_which_agent_wrote_them(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

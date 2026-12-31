@@ -11,9 +11,11 @@ from tests.conftest import CapturedLog
 from tests.standins.pod import BOT, NoSignIn, made_up_settings, running_pod, until
 from tests.standins.reply_service import serve_replies
 from tests.teams.made_up import ANALYST, PERSON, group_message
-from vy_agent.app import App, NotBuiltYetError, not_built_yet, serve
+from vy_agent.app import App, NotBuiltYetError, RefusedHereError, not_built_yet, refused_here, serve
 from vy_agent.core.inbound import Request
-from vy_agent.core.ports import Replier, SwitchState
+from vy_agent.core.ports import Handling, Replier, SwitchState
+from vy_agent.delivery.http.messaging import HttpDelivery
+from vy_agent.delivery.http.server import CantListenError
 from vy_agent.guards.users import AllowedUsers, Everyone
 
 SOMEONE_ELSE = "cccccccc-3333-4333-8333-cccccccccccc"
@@ -140,6 +142,39 @@ async def test_serve_itself_refuses_what_is_not_built(
     # other caller: no path serves a bot with credentials before its guards exist.
     settings = made_up_settings(monkeypatch, **STAGING, VY_DECLINE_FILE=str(tmp_path))
     with pytest.raises(NotBuiltYetError) as caught:
+        await serve(settings, stop=asyncio.Event())
+    assert caught.value.setting == "VY_CLIENT_ID"
+    assert log.lines == []
+
+
+def test_the_local_mode_is_refused_in_a_cluster(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Principle I, FR-018: the local mode is for a developer's machine.
+    settings = made_up_settings(monkeypatch)
+    assert refused_here(settings) is None
+    monkeypatch.setenv("KUBERNETES_SERVICE_HOST", "10.0.0.1")
+    refused = refused_here(settings)
+    assert refused is not None
+    setting, reason = refused
+    assert setting == "VY_CLIENT_ID"
+    assert "in a cluster" in reason
+    assert "FR-018" in reason
+
+
+def test_a_bot_with_credentials_is_not_refused_for_being_in_a_cluster(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: object
+) -> None:
+    monkeypatch.setenv("KUBERNETES_SERVICE_HOST", "10.0.0.1")
+    settings = made_up_settings(monkeypatch, **STAGING, VY_DECLINE_FILE=str(tmp_path))
+    assert refused_here(settings) is None
+
+
+async def test_serve_itself_refuses_the_local_mode_in_a_cluster(
+    monkeypatch: pytest.MonkeyPatch, log: CapturedLog
+) -> None:
+    # As for what is not built: the refusal does not rest on the entry point alone.
+    settings = made_up_settings(monkeypatch)
+    monkeypatch.setenv("KUBERNETES_SERVICE_HOST", "10.0.0.1")
+    with pytest.raises(RefusedHereError) as caught:
         await serve(settings, stop=asyncio.Event())
     assert caught.value.setting == "VY_CLIENT_ID"
     assert log.lines == []
@@ -286,9 +321,24 @@ async def test_an_address_that_is_taken_refuses_the_start_and_names_the_setting(
         taken.bind(("127.0.0.1", 0))
         taken.listen()
         settings = made_up_settings(monkeypatch, VY_HTTP_PORT=str(taken.getsockname()[1]))
-        with pytest.raises(OSError):
+        with pytest.raises(CantListenError):
             await serve(settings, stop=asyncio.Event())
     (line,) = log.events("refused_to_start")
     assert (line["setting"], line["level"]) == ("VY_HTTP_PORT", "error")
     # It was still starting when it stopped, and says so (FR-025).
+    assert log.events("stopped")[0]["role"] == "starting"
+
+
+async def test_an_error_of_the_network_at_the_start_is_not_named_an_address(
+    monkeypatch: pytest.MonkeyPatch, log: CapturedLog
+) -> None:
+    # OSError is a wide class: a connection that is reset is one. Only the address that can't
+    # be bound is a refusal that names the port.
+    async def fails(self: HttpDelivery, handling: Handling) -> None:
+        raise ConnectionResetError("made-up")
+
+    monkeypatch.setattr(HttpDelivery, "start", fails)
+    with pytest.raises(ConnectionResetError):
+        await serve(made_up_settings(monkeypatch), stop=asyncio.Event())
+    assert log.events("refused_to_start") == []
     assert log.events("stopped")[0]["role"] == "starting"

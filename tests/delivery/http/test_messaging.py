@@ -1,6 +1,8 @@
-"""The messaging endpoint in the local mode (FR-001 to FR-003, FR-037, R8; contracts/http.md)."""
+"""The messaging endpoint in the local mode (FR-001 to FR-003, FR-018, FR-037, R8;
+contracts/http.md)."""
 
 import asyncio
+import json
 from collections.abc import AsyncIterator
 from typing import Any, cast
 
@@ -88,6 +90,117 @@ async def test_a_body_that_is_not_an_activity_gets_400_and_nothing_of_itself(
     assert pod.app.counts.total("activities") == 0
     assert len(pod.app.inflight) == 0
     assert "made-up-marker" not in log.text
+
+
+def _echo(pod: RunningPod, text: str) -> bytes:
+    """One addressed message as the bytes of a request, with the stand-in as its reply address."""
+    assert pod.service is not None
+    return json.dumps({**group_message(f"echo {text}"), "serviceUrl": pod.service.url}).encode()
+
+
+@pytest.mark.parametrize(
+    "content_type",
+    [
+        None,
+        "text/plain",
+        "text/plain; charset=utf-8",
+        "application/x-www-form-urlencoded",
+        "multipart/form-data; boundary=made-up",
+        "application/jsonx",
+        "text/plain; application/json",
+        "application/json, text/plain",
+    ],
+)
+async def test_a_body_that_is_not_sent_as_json_gets_415_and_is_not_handled(
+    content_type: str | None, pod: RunningPod, log: CapturedLog
+) -> None:
+    # A page in a browser can post these to another site without asking it first. JSON it
+    # can't, and Teams sends nothing else (contracts/http.md).
+    headers = {} if content_type is None else {"Content-Type": content_type}
+    answer = await pod._client.post(  # pyright: ignore[reportPrivateUsage]  # a content type no activity has
+        ROUTE, content=_echo(pod, "made-up-marker"), headers=headers
+    )
+    assert (answer.status_code, answer.content) == (415, b"")
+    assert pod.app.counts.snapshot() == {"rejected{reason=not_an_activity}": 1}
+    assert len(pod.app.inflight) == 0
+    assert pod.replies == []
+    assert "made-up-marker" not in log.text
+
+
+@pytest.mark.parametrize(
+    "content_type",
+    ["application/json; charset=utf-8", "Application/JSON", "application/json ; charset=utf-8"],
+)
+async def test_json_is_json_whatever_its_case_and_its_parameters(
+    content_type: str, pod: RunningPod
+) -> None:
+    answer = await pod._client.post(  # pyright: ignore[reportPrivateUsage]  # the header is the test's
+        ROUTE, content=_echo(pod, "hello"), headers={"Content-Type": content_type}
+    )
+    assert answer.status_code == 202
+    await until(lambda: pod.replies == ["hello"])
+
+
+@pytest.mark.parametrize(
+    "host",
+    [
+        "made-up-page.example.test",
+        "made-up-page.example.test:3978",
+        "localhost.example.test",
+        "127.0.0.1.example.test",
+        "10.0.0.1",
+        "made-up-page.example.test@localhost",
+        "localhost/made-up-page.example.test",
+        "[::1",
+        "",
+    ],
+)
+async def test_in_the_local_mode_a_request_addressed_to_another_name_is_refused(
+    host: str, pod: RunningPod, log: CapturedLog
+) -> None:
+    # A page whose name is pointed at this machine reaches the endpoint as its own site, and
+    # may then send JSON. The name it was reached by is still the page's (FR-018).
+    answer = await pod._client.post(  # pyright: ignore[reportPrivateUsage]  # a name no developer's tool uses
+        ROUTE,
+        content=_echo(pod, "made-up-marker"),
+        headers={"Content-Type": "application/json", "Host": host},
+    )
+    assert (answer.status_code, answer.content) == (421, b"")
+    assert pod.app.counts.snapshot() == {"rejected{reason=not_an_activity}": 1}
+    assert len(pod.app.inflight) == 0
+    assert pod.replies == []
+    assert "made-up-marker" not in log.text
+    assert "example.test" not in log.text
+
+
+@pytest.mark.parametrize("host", ["localhost", "LOCALHOST:3978", "127.0.0.1:3978", "[::1]:3978"])
+async def test_in_the_local_mode_this_machines_own_names_are_taken(
+    host: str, pod: RunningPod
+) -> None:
+    answer = await pod._client.post(  # pyright: ignore[reportPrivateUsage]  # the header is the test's
+        ROUTE,
+        content=_echo(pod, "hello"),
+        headers={"Content-Type": "application/json", "Host": host},
+    )
+    assert answer.status_code == 202
+    await until(lambda: pod.replies == ["hello"])
+
+
+async def test_with_credentials_the_name_is_the_deployments_and_is_not_checked(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Behind an ingress the name is whatever the deployment chose. There the token is the check.
+    app = App(made_up_settings(monkeypatch))
+    teams = Teams(handling=app.handling, clients=app.clients, app_id="")
+    endpoint = messaging_app(
+        teams=teams, inflight=app.inflight, counts=app.counts, loopback_only=False
+    )
+    transport = httpx.ASGITransport(app=endpoint)
+    async with httpx.AsyncClient(transport=transport, base_url="http://vy.example.test") as client:
+        answer = await client.post(ROUTE, json=group_message("lunch at noon?", mention=False))
+    assert answer.status_code == 202
+    await until(lambda: not len(app.inflight))
+    await app.clients.close()
 
 
 async def test_an_invoke_is_answered_as_not_implemented_and_counted_by_type(
@@ -214,7 +327,9 @@ async def test_an_activity_that_is_not_admitted_is_answered_and_goes_no_further(
 ) -> None:
     app = App(made_up_settings(monkeypatch))
     teams = Teams(handling=_Refusing(admission), clients=app.clients, app_id="")
-    endpoint = messaging_app(teams=teams, inflight=app.inflight, counts=app.counts)
+    endpoint = messaging_app(
+        teams=teams, inflight=app.inflight, counts=app.counts, loopback_only=False
+    )
     transport = httpx.ASGITransport(app=endpoint)
     async with httpx.AsyncClient(transport=transport, base_url="http://vy.test") as client:
         answer = await client.post(ROUTE, json=group_message("echo hello"))
@@ -232,7 +347,10 @@ async def test_an_activity_the_turn_function_refuses_before_admit_gets_400(
 
     app = App(made_up_settings(monkeypatch))
     endpoint = messaging_app(
-        teams=cast(Teams, Refusing()), inflight=app.inflight, counts=app.counts
+        teams=cast(Teams, Refusing()),
+        inflight=app.inflight,
+        counts=app.counts,
+        loopback_only=False,
     )
     transport = httpx.ASGITransport(app=endpoint)
     async with httpx.AsyncClient(transport=transport, base_url="http://vy.test") as client:
@@ -248,7 +366,9 @@ async def test_a_caller_that_hangs_up_before_its_body_is_whole_is_a_count_and_no
     # Before step 2 a rejection is a count and nothing else (FR-066).
     app = App(made_up_settings(monkeypatch))
     teams = Teams(handling=app.handling, clients=app.clients, app_id="")
-    endpoint = messaging_app(teams=teams, inflight=app.inflight, counts=app.counts)
+    endpoint = messaging_app(
+        teams=teams, inflight=app.inflight, counts=app.counts, loopback_only=False
+    )
     scope = {
         "type": "http",
         "asgi": {"version": "3.0"},
@@ -304,7 +424,9 @@ async def test_a_request_whose_head_can_not_be_read_is_the_servers_to_answer_and
     pod: RunningPod, log: CapturedLog
 ) -> None:
     # contracts/http.md: it never reaches Vy's route.
-    head = b"POST /api/messages HTTP/1.1\r\nHost: vy.test\r\nContent-Length: made-up-marker\r\n\r\n"
+    head = (
+        b"POST /api/messages HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: made-up-marker\r\n\r\n"
+    )
     answer = await _raw(pod, head)
     assert answer.startswith(b"HTTP/1.1 400")
     assert b"made-up-marker" not in answer
@@ -319,7 +441,7 @@ async def test_a_good_head_and_a_body_whose_framing_breaks_is_counted_like_a_han
     # contracts/http.md: the server answers it itself, and the route, which had begun to read
     # the body, counts it. No line, and nothing of the request in the answer.
     request = (
-        b"POST /api/messages HTTP/1.1\r\nHost: vy.test\r\nContent-Type: application/json\r\n"
+        b"POST /api/messages HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\n"
         b"Transfer-Encoding: chunked\r\n\r\nzz\r\nmade-up-marker\r\n"
     )
     answer = await _raw(pod, request)

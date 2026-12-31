@@ -7,7 +7,14 @@ none carries content from the activity or a reason beyond its status:
 - `202`: the activity was acknowledged; what Vy does with it comes after;
 - `400`: the body is not an activity, or has no type or conversation;
 - `403`: an activity from another tenant, or one that names none;
+- `415`: the body is not sent as JSON;
+- `421`: in the local mode, a request addressed to a name that is not this machine's own;
 - `501`: an invoke, which this feature does not handle.
+
+`415` and `421` are what keeps a page in a developer's browser from the local endpoint. A
+page can post `text/plain` to another site without asking it first; JSON it can't, and Teams
+sends nothing else. A page whose name is pointed at this machine is its own site and may send
+JSON, and the name it was reached by is then still the page's (FR-018).
 
 The path acknowledges first and handles after: `handle` is started as a tracked task once the
 answer has been sent, and a handler replies by a send of its own (FR-003).
@@ -21,6 +28,7 @@ import json
 import time
 from collections.abc import Callable
 from datetime import UTC, datetime
+from urllib.parse import urlsplit
 
 from fastapi import FastAPI, Request, Response
 from starlette.background import BackgroundTask
@@ -32,6 +40,7 @@ from vy_agent.core.inflight import InFlight
 from vy_agent.core.ports import Counts, Handling, Readiness
 from vy_agent.delivery.http.server import Listener
 from vy_agent.outbound.reply import ReplyClients
+from vy_agent.settings import is_loopback
 from vy_agent.teams.inbound import NotAnActivityError, parse
 from vy_agent.teams.turn import Teams
 
@@ -44,15 +53,35 @@ def _now() -> datetime:
     return datetime.now(UTC)
 
 
+def _sent_as_json(request: Request) -> bool:
+    media_type = request.headers.get("content-type", "").split(";")[0]
+    return media_type.strip().lower() == "application/json"
+
+
+def _to_this_machine(request: Request) -> bool:
+    """Whether the request was addressed to this machine by one of its own names."""
+    name = request.headers.get("host", "")
+    if any(mark in name for mark in "@/?#"):
+        return False
+    try:
+        host = urlsplit(f"//{name}").hostname
+    except ValueError:
+        return False
+    return host is not None and is_loopback(host)
+
+
 def messaging_app(
     *,
     teams: Teams,
     inflight: InFlight,
     counts: Counts,
+    loopback_only: bool,
     clock: Callable[[], float] = time.monotonic,
     now: Callable[[], datetime] = _now,
 ) -> FastAPI:
-    """The messaging application: the one route, and no page that describes it."""
+    """The messaging application: the one route, and no page that describes it.
+    `loopback_only` is the local mode's: a request is then taken only when it was addressed to
+    this machine by one of its own names."""
     # No page describes the route, and no address near it is sent on to it.
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, redirect_slashes=False)
 
@@ -65,6 +94,13 @@ def messaging_app(
     @app.post(ROUTE)
     async def messages(request: Request) -> Response:
         received_tick, received_at = clock(), now()
+        # Both before the body is read, and both a count and a status like any other rejection.
+        if loopback_only and not _to_this_machine(request):
+            counts.add("rejected", reason="not_an_activity")
+            return Response(status_code=421)
+        if not _sent_as_json(request):
+            counts.add("rejected", reason="not_an_activity")
+            return Response(status_code=415)
         try:
             # Not JSON, JSON nested past what Python reads, or JSON that is no activity.
             activity = parse(json.loads(await request.body()))
@@ -111,9 +147,11 @@ class HttpDelivery:
         app_id: str,
         inflight: InFlight,
         counts: Counts,
+        local_mode: bool,
     ) -> None:
         self._host = host
         self._port = port
+        self._local_mode = local_mode
         self._clients = clients
         self._app_id = app_id
         self._inflight = inflight
@@ -126,10 +164,15 @@ class HttpDelivery:
         return self._listener.port if self._listener is not None else self._port
 
     async def start(self, handling: Handling) -> None:
-        """Returns once the endpoint takes activities. Raises OSError when its address can't
-        be bound."""
+        """Returns once the endpoint takes activities. Raises CantListenError when its address
+        can't be bound."""
         teams = Teams(handling=handling, clients=self._clients, app_id=self._app_id)
-        app = messaging_app(teams=teams, inflight=self._inflight, counts=self._counts)
+        app = messaging_app(
+            teams=teams,
+            inflight=self._inflight,
+            counts=self._counts,
+            loopback_only=self._local_mode,
+        )
         listener = Listener(app, host=self._host, port=self._port)
         await listener.start()
         self._listener = listener

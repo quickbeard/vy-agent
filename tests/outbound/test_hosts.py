@@ -206,6 +206,10 @@ def test_a_reply_address_on_the_list_passes(production_reply: HostSet) -> None:
         "https://reply.example.test/smba.trafficmanager.net",
         "https://localhost/teams/",
         "https://smba.trafficmanager.net:port/",
+        "https://smba.trafficmanager.net/teams/?to=made-up",
+        "https://smba.trafficmanager.net/teams/#made-up",
+        "https://smba.trafficmanager.net?",
+        "https://smba.trafficmanager.net/#",
         "smba.trafficmanager.net",
         "",
         None,
@@ -236,6 +240,12 @@ def test_in_the_local_mode_only_loopback_is_a_reply_host(monkeypatch: pytest.Mon
     local = reply_hosts(_settings(monkeypatch))
     assert guard.reply_address("http://localhost:56150/", local, local_mode=True) == "localhost"
     assert guard.reply_address("http://127.0.0.1:56150/v3", local, local_mode=True) == "127.0.0.1"
-    for address in (REPLY, "http://reply.example.test:56150/", "ftp://localhost/"):
+    for address in (
+        REPLY,
+        "http://reply.example.test:56150/",
+        "ftp://localhost/",
+        "http://localhost:56150/?to=made-up",
+        "http://localhost:56150/#made-up",
+    ):
         with pytest.raises(RefusedCallError):
             guard.reply_address(address, local, local_mode=True)

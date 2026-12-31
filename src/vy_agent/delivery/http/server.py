@@ -22,6 +22,12 @@ import uvicorn
 STOP_SECONDS = 5.0
 
 
+class CantListenError(Exception):
+    """A listener's address could not be bound. It is a type of its own because OSError is a
+    wide class, a connection that fails included, and only this is a refusal to start that
+    names the port."""
+
+
 class _Server(uvicorn.Server):
     """uvicorn's server, with no signal handlers of its own."""
 
@@ -56,9 +62,12 @@ class Listener:
         return self._server is not None and self._server.started and not self._server.should_exit
 
     async def start(self) -> None:
-        """Binds and serves. Returns once the listener accepts connections. Raises OSError when
-        the address can't be bound."""
-        listening = _bind(self._host, self._port)
+        """Binds and serves. Returns once the listener accepts connections. Raises
+        CantListenError when the address can't be bound."""
+        try:
+            listening = _bind(self._host, self._port)
+        except OSError as error:
+            raise CantListenError from error
         self._port = listening.getsockname()[1]
         config = uvicorn.Config(
             self._app,

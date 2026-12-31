@@ -7,7 +7,7 @@ import httpx
 import pytest
 from fastapi import FastAPI, Response
 
-from vy_agent.delivery.http.server import Listener
+from vy_agent.delivery.http.server import CantListenError, Listener
 
 
 def _app() -> FastAPI:
@@ -65,7 +65,7 @@ async def test_an_address_that_can_not_be_bound_is_an_error_vy_sees() -> None:
         taken.bind(("127.0.0.1", 0))
         taken.listen()
         listener = Listener(_app(), host="127.0.0.1", port=taken.getsockname()[1])
-        with pytest.raises(OSError):
+        with pytest.raises(CantListenError):
             await listener.start()
         assert not listener.serving
         await listener.stop()
