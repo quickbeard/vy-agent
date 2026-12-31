@@ -18,6 +18,7 @@ Vy's own picture of one activity, built by the Teams adapter from the SDK's `Act
 | `conversation_kind` | `one_on_one`, `group_chat` or `meeting_chat` | `meeting_chat` is not produced until the rule of FR-034 is fixed |
 | `tenant_id` | the tenant the activity names | compared with Vy's own at step 2 |
 | `sender_id` | the sender's ID | an opaque ID; never a name |
+| `sender_object_id` | the sender's directory object ID, in lower case | what the investigator's list of users holds (FR-073). Missing for an app. By the rule of `sender_kind` below, a sender without one is an app and ends at step 6; if that rule changes (research.md, fact 12), a person without one is refused at step 6a. Never logged, counted or stored in this feature |
 | `sender_kind` | `person` or `app` | `app` covers bots, Vy included (FR-067). The adapter's rule: a `person` carries a directory object ID and is not marked as a bot; anything else is an `app`. A message that an automation posts with a person's account carries that person's ID. Confirmed or changed from the walking skeleton's record of a message posted by another app |
 | `recipient_id` | Vy's own ID in this conversation | what a mention must name (FR-004) |
 | `mentioned_ids` | the IDs named by the activity's mention entities | text is never searched for a mention |
@@ -37,13 +38,14 @@ The result of `admit` (steps 2 to 4): `admitted`, `other_tenant`, `no_tenant` or
 
 ### Outcome
 
-The result of `handle` (steps 5 to 9), which is also the outcome of FR-028's trace:
+The result of `handle` (steps 5 to 9, with step 6a), which is also the outcome of FR-028's trace:
 
 | Outcome | Step | What the requester sees |
 |---|---|---|
 | `not_a_message` | 5 | nothing |
 | `edit` | 5 | nothing |
 | `unaddressed` | 6 | nothing |
+| `not_a_user` | 6a | nothing (FR-073) |
 | `no_id` | 7 | nothing |
 | `duplicate` | 7 | nothing |
 | `declined` | 8 | the decline notice |
@@ -53,7 +55,7 @@ The result of `handle` (steps 5 to 9), which is also the outcome of FR-028's tra
 | `handled` | 9 | the handler's reply |
 | `failed` | 9 | the fixed error |
 
-Outcomes from step 7 on are logged with the activity's, the conversation's and the requester's IDs and the two times of FR-028. The outcomes before step 7 are counts only.
+Outcomes from step 7 on are logged with the activity's, the conversation's and the requester's IDs and the two times of FR-028. The outcomes before step 7 are counts only, except `not_a_user`, which also has the line FR-073 gives it.
 
 ### Request and Replier
 
@@ -63,6 +65,7 @@ What a handler is given (FR-008). See [contracts/commands.md](contracts/commands
 |---|---|
 | `activity_id` | for tracing |
 | `requester_id` | who asked |
+| `requester_object_id` | the requester's directory object ID, where the activity carried one: `Inbound.sender_object_id`. For a handler that must check who asked a second time; never logged in this feature |
 | `conversation_id`, `conversation_kind` | where |
 | `text` | the text after the command word, unparsed |
 
@@ -123,6 +126,10 @@ A pod that is told to stop while standing by or connecting gives nothing: it rem
 
 Read once at start and validated (FR-023). The full list is [contracts/settings.md](contracts/settings.md). Two things are derived and are not settings: the local mode (no bot credentials, R19), and whether the arrival log exists (any environment but `production`).
 
+### The profile, and the investigator's users
+
+The profile is `assistant` or `investigator` (FR-072), and is on every log line written once the settings are read and in both health answers (FR-074). The investigator's users are held in each pod's memory as a set of directory object IDs in lower case, read from `VY_AGENT_ALLOWED_USERS` at start (FR-073). The assistant has no such set. Nothing of either is shared between pods.
+
 ### The decline switch's state
 
 Held in each pod's memory: `off`, `on`, `invalid` (read, and neither word), `unread` (never read since the pod started) or `stale` (read before, and not now). The source is the file of R11. `invalid` declines as `on` does; `unread` declines and is not ready; `stale` keeps the last state read.
@@ -138,6 +145,8 @@ One log line for each activity from a listed conversation, written as it arrives
 ### Delivery record
 
 For each action on the written list: the types and counts of the activities that arrived; each message that Graph lists and that did not arrive, and each that arrived and that Graph does not list, with its kind; and for each `messageUpdate` its event type, the names of the fields it carries, whether it has mention entities, and the time between the message's creation and the update (FR-062).
+
+For the three facts of FR-075, the same record holds: the names of the fields that give a post's author and whether the author's application ID is the bot's own, for the bot's reply, a quoted reply to it and a forward of it; the types, field names and number of the activities that arrived when the bot was added, and whether one came from someone other than the bot; and whether anything arrived from a member, who is named by a label from the list of actions and never by an ID.
 
 ### Loss record
 

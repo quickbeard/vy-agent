@@ -9,15 +9,15 @@ A line may carry only these fields. A field outside the list fails the tests and
 Every field has a form as well, and a value that has not its field's form is treated as a field outside the list: a listed field handed the wrong variable must not carry what a person typed. No form has room for white space, so none holds a sentence.
 
 - An ID is printable characters with no white space, at most 256.
-- A name from a fixed set, such as an outcome, a state, a role, a region or a command's name, is a lower-case word of letters, digits and underscores, at most 40.
+- A name from a fixed set, such as an outcome, a state, a role, a region, a profile or a command's name, is a lower-case word of letters, digits and underscores, at most 40.
 - An activity's type is letters, digits, dots, hyphens, underscores and slashes, at most 60. A setting is its `VY_` name.
-- A time, a duration, a count or a code is a number, and `forced` and `has_mentions` are true or false.
+- A time, a duration, a count or a code is a number, and `forced`, `has_mentions` and `from_other` are true or false.
 
 | Field | Meaning |
 |---|---|
 | `at`, `level`, `event` | when, how serious, and which event |
-| `pod` | the pod's ID |
-| `activity`, `conversation`, `requester` | opaque IDs |
+| `pod`, `profile` | the pod's ID, on every line; and which agent the pod runs as, `assistant` or `investigator`, on every line once the settings are read (FR-074) |
+| `activity`, `conversation`, `requester` | opaque IDs, as Teams gives them. A person's directory object ID is never one of them (FR-073) |
 | `type` | an activity's type, as Teams names it |
 | `outcome` | an outcome of [data-model.md](../data-model.md) |
 | `command` | a registered command's name; never a word that matched none |
@@ -29,6 +29,7 @@ Every field has a form as well, and a value that has not its field's form is tre
 | `state` | the switch's, the store's or the sign-in's state |
 | `count`, `frames`, `longest_s`, `seconds` | numbers |
 | `fields`, `has_mentions` | for a `messageUpdate` outside production: the names of the fields it carries, and whether it has mention entities (FR-062) |
+| `from_other` | in an `added_seen` line, outside production: whether the activity's sender is other than the bot, which is what would say who added it (FR-075). True or false, never who |
 | `logger`, `where` | in a line for a library's error or for an exception nothing handled: the library's logger name, and the module and line the exception was raised at. Never a message |
 | `counts` | in a `counts` line: each count by its name and labels, with its number |
 | `withheld` | at run time, the names of the fields this line lost because they were outside the list or their values had not their form, so that a line without its conversation is not a puzzle. Names only, never a value |
@@ -43,7 +44,9 @@ Every field has a form as well, and a value that has not its field's form is tre
 | `request` | one line for each activity that reached step 7: its IDs, outcome and times (FR-028) | all |
 | `arrived` | each activity from a listed conversation as it arrives: IDs and type (FR-065) | never in `production` |
 | `update_seen` | each `messageUpdate` from a listed conversation: event type, field names, times (FR-062) | never in `production` |
+| `added_seen` | each `conversationUpdate` and `installationUpdate` from a listed conversation, which is what arrives when the bot is added to one: its type, the names of the fields it carries, and whether its sender is other than the bot (FR-075) | never in `production` |
 | `unlisted` | an addressed message from an unlisted conversation: the conversation's ID and nothing else, at most once an hour for a conversation (FR-016) | never in `production` |
+| `not_a_user` | the investigator's: a message addressed to it by a person who is not one of its users, with the activity's, the conversation's and the requester's IDs, at most once an hour for a requester (FR-073) | all |
 | `switch`, `store`, `sign_in` | a change of state | all |
 | `token` | a token fetched from the sign-in service, with its duration; never the token | all |
 | `refused_call` | an outbound call to a host outside the list, with the host's name, at most once an hour for a host (FR-019) | all |
@@ -65,7 +68,7 @@ Each is a number since the pod started, by the labels shown. No label is an ID. 
 | Count | Labels | Requirement |
 |---|---|---|
 | `activities` | type, admission | FR-011, FR-014 |
-| `dropped` | reason (`unaddressed`, `unlisted`, `other_tenant`, `no_id`, `not_a_message`, `edit`), type | FR-005 |
+| `dropped` | reason (`unaddressed`, `unlisted`, `other_tenant`, `no_id`, `not_a_message`, `edit`, `not_a_user`), type | FR-005, FR-073 |
 | `requests` | outcome, command | FR-028 |
 | `fixed_lines_not_sent` | bound (`at_one_time`, `for_a_conversation`), kind | FR-071 |
 | `duplicates` | | FR-009, FR-058 |
@@ -84,6 +87,10 @@ Each is a number since the pod started, by the labels shown. No label is an ID. 
 | `standby_connected_alone` | reason (`lost_pod`, `untaken_stop`, `failed_takeover`, `wait_ended`, `store_unavailable`) | FR-058 |
 | `handler_failures` | error type | FR-012 |
 
+`dropped` with the reason `not_a_user` is the investigator's alone: a message addressed to it by a person who is not one of its users. The count carries no ID; the line `not_a_user` carries them, at most once an hour for a requester. It counts arrivals, so a message that arrives twice is counted twice. The line's `requester` is the ID Teams gives this bot for the person: the conversation's ID says where, and the person is found by reading that member of the conversation with the bot's credentials. The limit is each pod's own, from a table of a fixed size that drops its oldest entry when full, so a requester may be logged again sooner and is never left out. A message with no ID has the line without `activity`. Anything above zero means that the two lists a deployment keeps disagree, or that Teams let through what it should not (FR-073).
+
 ## The canary
 
-One test pushes a marker string through Vy as the text, the sender's name, the conversation's name, an attachment and an entity of a message that is answered, one whose handler fails, one that is not addressed to Vy, one from an unlisted conversation, a `messageUpdate`, one that gets the decline notice, one over the text limit, one held for a ready frame and lost, and one unfinished when the pod stops, and as the value of an invoke, with the arrival log on, and asserts that the marker is in no captured line, count or error report (FR-029). An error report is anything written for an exception, standard error included. A second marker stands in for each secret of FR-022, including the store's password in an address that fails validation, a store that refuses the connection, and the socket's access token in a socket that fails to open, and is asserted to be in no captured line, reply, error report or health answer. The walking skeleton repeats it against the staging pods' logs (SC-011).
+A third marker, a made-up directory object ID, stands as the sender's in every case below, sent in upper case and searched for without regard to case, and is asserted to be in no captured line, count or shared record (FR-029, FR-073).
+
+One test pushes a marker string through Vy as the text, the sender's name, the conversation's name, an attachment and an entity of a message that is answered, one whose handler fails, one that is not addressed to Vy, one from an unlisted conversation, one addressed to the investigator by a sender who is not one of its users, a `messageUpdate`, one that gets the decline notice, one over the text limit, one held for a ready frame and lost, and one unfinished when the pod stops, and as the value of an invoke, with the arrival log on, and asserts that the marker is in no captured line, count or error report (FR-029). An error report is anything written for an exception, standard error included. A second marker stands in for each secret of FR-022, including the store's password in an address that fails validation, a store that refuses the connection, and the socket's access token in a socket that fails to open, and is asserted to be in no captured line, reply, error report or health answer. The walking skeleton repeats it against the staging pods' logs (SC-011).

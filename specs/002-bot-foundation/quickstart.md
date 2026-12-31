@@ -25,6 +25,7 @@ Expected:
 - The log has one `request` line with `outcome` `handled` and no text of the message.
 - `ss -ltn` (or the platform's equivalent) shows Vy on loopback addresses only.
 - Typing a word that is no command gets the line that lists `echo` and `read`.
+- No reply at all, with the count `dropped` and the reason `unaddressed` going up, means that Vy took the Playground's sender for an app: a sender with no directory object ID is one (data-model.md `Inbound.sender_kind`).
 
 From clone to the first reply should take under 15 minutes (SC-006).
 
@@ -85,16 +86,17 @@ Prerequisites: the developer's own dev bot, registered for socket mode as the do
 ```bash
 uv run vy-agent manifest --out build/appPackage     # fills the manifest template from the settings
 # in .env: VY_DELIVERY=socket, the three credentials, VY_ALLOWED_CONVERSATIONS=<the test chat's ID>
+# as the investigator, also: VY_PROFILE=investigator, VY_AGENT_ALLOWED_USERS=<your own directory object ID>
 uv run vy-agent
 ```
 
-Expected: Vy answers `echo` in that chat and in no other; it opens no port but the health listener on loopback; a mention from a chat that is not listed gets no reply, and the log has an `unlisted` line with that chat's ID, which is how a developer finds the ID to list.
+Expected: Vy answers `echo` in that chat and in no other; it opens no port but the health listener on loopback; a mention from a chat that is not listed gets no reply, and the log has an `unlisted` line with that chat's ID, which is how a developer finds the ID to list. As the investigator, a mention by a member of the test chat who is not on the list gets no reply; the count `dropped` with the reason `not_a_user` goes up by one, and the log has one `not_a_user` line with the message's IDs.
 
 ## 6. The walking skeleton, in staging (US6)
 
 Done by a person, with the staging deployment's own bot, manifests and record. Nothing that identifies the tenant goes into this repository (FR-063).
 
-**Deploy**: the image CI built, at least two pods, `VY_ENVIRONMENT=staging`, the delivery path the deployment chose, Redis with authentication and TLS, the decline file mounted from a ConfigMap, and on the socket path a termination grace period of 65 s.
+**Deploy**: the image CI built, at least two pods, `VY_ENVIRONMENT=staging`, the delivery path the deployment chose, Redis with authentication and TLS, the decline file mounted from a ConfigMap, and on the socket path a termination grace period of 65 s. The pods set `enableServiceLinks: false`, so that no Service of the namespace puts a name into their environment (contracts/settings.md). Where the skeleton runs as the investigator, every tester and the account that sends step 6's requests are on `VY_AGENT_ALLOWED_USERS`.
 
 **Then, in order:**
 
@@ -108,6 +110,7 @@ Done by a person, with the staging deployment's own bot, manifests and record. N
    ```
 
    It writes the delivery record of FR-062. From it: the default of `VY_UPDATE_WINDOW_SECONDS` is confirmed or changed, the rule for a meeting chat is fixed (FR-034), and whether anything arrives for the app's removal is known.
+   Three more actions, for the facts of FR-075: a quoted reply to one of Vy's `echo` replies and a forward of one into a listed test chat; Vy added to a second listed test chat; and a mention of Vy typed by a member of the test chat to whom the app is not available, who is on Vy's own list of users unless Vy runs as the assistant. The same script records each: how Graph lists Vy's own post and what a quote and a forward carry of its author, what arrived when Vy was added, and whether anything arrived from that member. The second chat's ID is taken from Teams or from Graph and put on `VY_ALLOWED_CONVERSATIONS`, and the pods are rolled out, before Vy is added to it: an activity from a chat that is not yet listed is dropped with no line, and removing Vy and adding it again is then the only way to see the event.
 5. On the socket path, at least 10 rollouts between two builds that both hand over, under test traffic, with each stop's outcome and every message missing against Graph's list (SC-013).
 6. On the socket path, the measurement of FR-070. The line is in the spec and is not moved: at least 4,700 requests, each a mention of Vy with `echo` and a number of its own, one every 45 s, to at least two pods, with nothing stopped by the test. It passes with at most 4 requests that got no reply. It takes about 59 hours of sending and may be made in parts. At least a minute after the last request:
 
