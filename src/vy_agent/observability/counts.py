@@ -42,7 +42,9 @@ COUNTS: Mapping[str, Mapping[str, Values]] = {
     "activities": {"type": _TYPE, "admission": frozenset(map(str, Admission))},
     "dropped": {
         "reason": _listed(
-            "unaddressed", "unlisted", "other_tenant", "no_id", "not_a_message", "edit"
+            *("unaddressed", "unlisted", "other_tenant", "no_id", "not_a_message", "edit"),
+            # The investigator's alone: a person who is not one of its users addressed it.
+            "not_a_user",
         ),
         "type": _TYPE,
     },

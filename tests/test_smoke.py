@@ -35,6 +35,64 @@ def test_with_no_settings_vy_starts_in_the_local_mode(capsys: pytest.CaptureFixt
     assert events[0]["pod"] == events[1]["pod"]
 
 
+def test_the_lines_of_a_start_say_which_agent_wrote_them(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert main([], env_file=None) == 0
+    assert {event["profile"] for event in _events(capsys.readouterr().out)} == {"assistant"}
+    monkeypatch.setenv("VY_PROFILE", "investigator")
+    assert main([], env_file=None) == 0
+    assert {event["profile"] for event in _events(capsys.readouterr().out)} == {"investigator"}
+
+
+def test_a_refusal_over_a_setting_is_written_before_the_profile_is_known(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("VY_PROFILE", "a third agent")
+    assert main([], env_file=None) == 2
+    captured = capsys.readouterr()
+    (line,) = _events(captured.out)
+    assert (line["event"], line["setting"]) == ("refused_to_start", "VY_PROFILE")
+    assert "profile" not in line
+    assert "pod" in line
+    assert "VY_PROFILE: must be assistant or investigator" in captured.err
+
+
+def test_the_assistant_refuses_to_start_with_a_case_setting_and_says_where_it_can_come_from(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    marker = "made-up-secret-2b7d"
+    monkeypatch.setenv("vy_case_client_secret", marker)
+    monkeypatch.setenv("VY_CASE_MCP_SERVICE_HOST_" + "X" * 60, "10.0.0.7")
+    monkeypatch.delenv("KUBERNETES_SERVICE_HOST", raising=False)
+    assert main([], env_file=None) == 2
+    captured = capsys.readouterr()
+    # Standard error carries each name as it was found; the log has it in upper case, or the
+    # start that was refused where the name has not a setting's form.
+    assert "vy_case_client_secret: belongs to the investigator" in captured.err
+    assert "a Service of the pod's namespace" in captured.err
+    assert "enableServiceLinks" not in captured.err
+    assert sorted(str(event["setting"]) for event in _events(captured.out)) == [
+        "VY_CASE_",
+        "VY_CASE_CLIENT_SECRET",
+    ]
+    assert marker not in captured.out + captured.err
+
+
+def test_in_a_cluster_a_refusal_says_once_that_a_service_may_have_set_a_name(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # A Service named `vy-http` sets this in every pod started after it.
+    monkeypatch.setenv("KUBERNETES_SERVICE_HOST", "10.0.0.1")
+    monkeypatch.setenv("VY_HTTP_PORT", "tcp://10.0.0.7:3978")
+    monkeypatch.setenv("VY_HEALTH_PORT", "tcp://10.0.0.8:8080")
+    assert main([], env_file=None) == 2
+    captured = capsys.readouterr()
+    assert "VY_HTTP_PORT: must be a port, 1 to 65535" in captured.err
+    assert captured.err.count("enableServiceLinks: false") == 1
+    assert "10.0.0.7" not in captured.out + captured.err
+
+
 def test_run_is_the_default_command(capsys: pytest.CaptureFixture[str]) -> None:
     assert main(["run"], env_file=None) == 0
     assert "starting" in capsys.readouterr().out

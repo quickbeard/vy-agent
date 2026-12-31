@@ -54,6 +54,13 @@ class DeclineSwitch(Protocol):
         ...
 
 
+class Users(Protocol):
+    """Whether a sender is one of the agent's users (FR-073). The investigator's answers from
+    its list; the assistant's, and the local mode's, pass everyone."""
+
+    def allows(self, sender_object_id: str | None) -> bool: ...
+
+
 class Counts(Protocol):
     """Numbers since the pod started. A label's value is a short word, never an ID."""
 
@@ -101,7 +108,8 @@ class Handling(Protocol):
         ...
 
     async def handle(self, inbound: Inbound, replier: Replier) -> Outcome:
-        """Steps 5 to 9. It never raises: a failure is the outcome `failed`."""
+        """Steps 5 to 9, with step 6a between the addressed check and the claim. It never
+        raises: a failure is the outcome `failed`."""
         ...
 
 
