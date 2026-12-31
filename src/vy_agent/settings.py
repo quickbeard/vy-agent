@@ -4,17 +4,26 @@ One class reads them all (spec 002, FR-023). A missing or invalid setting stops 
 for each, which names the setting and the rule it broke and never a value, since a value can be a
 secret. The rules are those of `specs/002-bot-foundation/contracts/settings.md`.
 
-No setting switches off authentication, the tenant check, the host list, certificate verification
-or the allowed-conversations guard (FR-024). The local mode is not a setting either: it is the
-state of having none of the bot's three credentials (FR-018).
+No setting switches off authentication, the tenant check, the host list, certificate verification,
+the allowed-conversations guard or the check of the investigator's users (FR-024). The local mode
+is not a setting either: it is the state of having none of the bot's three credentials (FR-018).
+
+Vy runs as one of two profiles, the assistant or the investigator (FR-072). Each refuses to start
+with a setting that is the other's, so that the assistant never holds a credential for case data,
+and a list of users set on the assistant, which answers everyone, is found at start. Most of those
+settings belong to later specs and are not fields here, so that refusal reads the environment and
+the settings file by name.
 """
 
 import ipaddress
+import os
 import re
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Annotated, Literal
 from urllib.parse import urlsplit
 
+from dotenv import dotenv_values
 from pydantic import Field, SecretStr, ValidationError, field_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
@@ -34,6 +43,25 @@ _HOST_NAME = re.compile(
 )
 _LOOPBACK_NAMES = {"localhost"}
 _GUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
+# A setting's name as the log takes it (contracts/logs-and-counts.md, "Fields").
+_SETTING_NAME = re.compile(r"VY_[A-Z0-9_]{1,60}")
+
+# The settings each profile refuses to start with, since they are the other's (FR-072). A name is
+# refused whole, or by the start it has. Some are later specs' settings, known here only for this.
+_CASE_SETTINGS = "VY_CASE_"
+_REFUSED: Mapping[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
+    "assistant": (("VY_AGENT_ALLOWED_USERS", "VY_ASSISTANT_APP_ID"), (_CASE_SETTINGS,)),
+    "investigator": (("VY_INVESTIGATOR_APP_ID",), ()),
+}
+_OTHER = {"assistant": "investigator", "investigator": "assistant"}
+_WHERE_FROM = (
+    "such a name can come from the deployment's settings, the settings file, "
+    "or a Service of the pod's namespace"
+)
+SERVICE_HINT = (
+    "In a cluster, a Service of the pod's namespace sets variables in every pod started after it, "
+    "and may have set a name above that nobody set. Pods that set enableServiceLinks: false get none."
+)
 
 
 class SettingsError(Exception):
@@ -84,10 +112,13 @@ class Settings(BaseSettings):
     # --- identity and environment
     environment: Literal["development", "staging", "production"] = "development"
     delivery: Literal["http", "socket"] = "http"
+    profile: Literal["assistant", "investigator"] = "assistant"
     client_id: str = ""
     tenant_id: str = ""
     client_secret: SecretStr = SecretStr("")
     allowed_conversations: Items = ()
+    # The investigator's alone: the directory object IDs of the people it answers (FR-073).
+    agent_allowed_users: Items = ()
 
     # --- listening
     http_host: str = "127.0.0.1"
@@ -132,11 +163,21 @@ class Settings(BaseSettings):
     counts_seconds: float = Field(default=60, gt=0)
 
     @field_validator(
-        "allowed_conversations", "reply_hosts", "socket_regions_required", mode="before"
+        "allowed_conversations",
+        "agent_allowed_users",
+        "reply_hosts",
+        "socket_regions_required",
+        mode="before",
     )
     @classmethod
     def _comma_separated(cls, value: object) -> object:
         return _split(value)
+
+    @field_validator("agent_allowed_users", mode="after")
+    @classmethod
+    def _ids_in_lower_case(cls, value: tuple[str, ...]) -> tuple[str, ...]:
+        # A sender's directory object ID is compared in lower case, as the adapter reads it.
+        return tuple(item.lower() for item in value)
 
     @field_validator("client_id", "tenant_id", mode="before")
     @classmethod
@@ -176,6 +217,7 @@ class Settings(BaseSettings):
 _RULES = {
     "environment": "must be development, staging or production",
     "delivery": "must be http or socket",
+    "profile": "must be assistant or investigator",
     "http_port": "must be a port, 1 to 65535",
     "health_port": "must be a port, 1 to 65535",
     "decline_poll_seconds": "must be 1 to 60 seconds",
@@ -248,6 +290,19 @@ def _check(settings: Settings) -> list[str]:
         lines.append("VY_TENANT_ID: must be the tenant's ID, a GUID, and not its domain name")
     if settings.client_id and not _GUID.fullmatch(settings.client_id):
         lines.append("VY_CLIENT_ID: must be the application's ID, a GUID")
+    if settings.profile == "investigator" and not settings.local_mode:
+        # In the local mode the list is ignored, as the list of conversations is (FR-018).
+        users = settings.agent_allowed_users
+        if not users:
+            lines.append(
+                "VY_AGENT_ALLOWED_USERS: required for the investigator: the directory object IDs "
+                "of the people it answers"
+            )
+        elif not all(_GUID.fullmatch(user) for user in users):
+            lines.append(
+                "VY_AGENT_ALLOWED_USERS: must be directory object IDs, each a GUID, and never "
+                "the ID Teams gives a bot for a person"
+            )
 
     if settings.local_mode:
         if settings.production:
@@ -308,6 +363,58 @@ def _check(settings: Settings) -> list[str]:
     return lines
 
 
+def _values_set(env_file: str | None) -> dict[str, str]:
+    """Every name that has a value, in the environment or in the settings file, as it was found.
+
+    A value that is empty or only white space is not one. So a name left empty in the
+    environment does not hide the same name set in the file: the settings class reads the pair
+    the same way, dropping the empty variable and taking the file's.
+    """
+    found = {name: value for name, value in os.environ.items() if value.strip()}
+    if env_file is not None and Path(env_file).is_file():
+        for name, value in dotenv_values(env_file).items():
+            if value and value.strip():
+                found.setdefault(name, value)
+    return found
+
+
+def _profile_as_set(env_file: str | None) -> str | None:
+    """The profile as the environment and the settings file give it, for when the settings
+    class refused something else. None when the profile itself is what it refused."""
+    for name, value in _values_set(env_file).items():
+        if name.upper() == "VY_PROFILE":
+            return value if value in _REFUSED else None
+    return "assistant"
+
+
+def _other_profiles_settings(profile: str, env_file: str | None) -> list[str]:
+    """One line for each setting that is set and belongs to the other profile (FR-072). Names
+    are compared without regard to letter case, as the settings class reads them."""
+    whole, starts = _REFUSED[profile]
+    lines = []
+    for name in _values_set(env_file):
+        upper = name.upper()
+        if upper in whole or upper.startswith(starts):
+            lines.append(
+                f"{name}: belongs to the {_OTHER[profile]} and stops the {profile}; {_WHERE_FROM}"
+            )
+    return sorted(lines)
+
+
+def log_name(setting: str) -> str | None:
+    """A setting's name as a log line may carry it: in upper case, and for a name that has not
+    a setting's form, as a long one a Service made can, the start that was refused."""
+    upper = setting.upper()
+    if _SETTING_NAME.fullmatch(upper):
+        return upper
+    return _CASE_SETTINGS if upper.startswith(_CASE_SETTINGS) else None
+
+
+def in_cluster() -> bool:
+    """Whether this process has Kubernetes' own variables, which every pod is given."""
+    return bool(os.environ.get("KUBERNETES_SERVICE_HOST"))
+
+
 def load_settings(env_file: str | None = ".env") -> Settings:
     """Vy's settings from the environment, and from `env_file` where it exists.
 
@@ -316,8 +423,14 @@ def load_settings(env_file: str | None = ".env") -> Settings:
     try:
         settings = Settings(_env_file=env_file)  # pyright: ignore[reportCallIssue]  # pydantic-settings' own argument
     except ValidationError as error:
-        raise SettingsError(_from_validation(error)) from None
-    lines = _check(settings)
+        lines = _from_validation(error)
+        # The other profile's names are looked for here too, so that an operator sees in one
+        # start what would otherwise take two.
+        profile = _profile_as_set(env_file)
+        if profile is not None:
+            lines += _other_profiles_settings(profile, env_file)
+        raise SettingsError(lines) from None
+    lines = _check(settings) + _other_profiles_settings(settings.profile, env_file)
     if lines:
         raise SettingsError(lines)
     return settings

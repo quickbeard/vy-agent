@@ -18,7 +18,7 @@ from collections.abc import Sequence
 from vy_agent.observability.logging import configure_logging, emit, install_exception_hooks
 from vy_agent.outbound.trust import forget_key_log
 from vy_agent.pod import new_pod_id
-from vy_agent.settings import SettingsError, load_settings
+from vy_agent.settings import SERVICE_HINT, SettingsError, in_cluster, load_settings, log_name
 
 REFUSED_TO_START = 2
 NOT_BUILT_YET = 3
@@ -36,11 +36,14 @@ def run(env_file: str | None = ".env") -> int:
     try:
         settings = load_settings(env_file)
     except SettingsError as error:
+        # These lines are written before the profile is known, so they carry the pod alone.
         for line in error.lines:
-            emit("refused_to_start", level="error", setting=line.partition(":")[0])
+            emit("refused_to_start", level="error", setting=log_name(line.partition(":")[0]))
             print(line, file=sys.stderr)  # noqa: T201 - what an operator reads first
+        if in_cluster():
+            print(SERVICE_HINT, file=sys.stderr)  # noqa: T201 - where a name nobody set comes from
         return REFUSED_TO_START
-    configure_logging(level=settings.log_level, pod=pod)
+    configure_logging(level=settings.log_level, pod=pod, profile=settings.profile)
     emit("starting", role="starting")
     # No delivery path exists yet: phase 3 of spec 002 adds the HTTPS path, phase 6 the socket's.
     emit("stopped", role="starting")

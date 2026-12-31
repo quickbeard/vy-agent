@@ -34,7 +34,7 @@ from structlog.typing import EventDict, WrappedLogger
 # The fields a line may carry (contracts/logs-and-counts.md, "Fields").
 FIELDS = frozenset(
     {
-        *("at", "level", "event", "pod"),
+        *("at", "level", "event", "pod", "profile"),
         *("activity", "conversation", "requester", "type", "outcome", "command"),
         *("ack_ms", "reply_ms", "delay_ms"),
         *("envelope", "connection", "region"),
@@ -66,6 +66,7 @@ _COUNT = re.compile(r"[a-z][a-z_]{0,59}(\{[A-Za-z0-9_.,=-]{1,240}\})?")
 _FORMS: Mapping[str, re.Pattern[str]] = {
     "at": _AT,
     "pod": _POD,
+    "profile": re.compile(r"assistant|investigator"),
     **dict.fromkeys(("level", "event"), _WORD),
     **dict.fromkeys(
         ("activity", "conversation", "requester", "envelope", "connection", "taker"), _ID
@@ -145,24 +146,29 @@ class _OnlyListedFields:
 
 
 class _WithPod:
-    """Puts the pod's ID on every line. It is one value for the whole process, so it is not kept
-    in a context variable: a thread that was not started from the event loop begins with an
-    empty context, and its lines would have no pod."""
+    """Puts the pod's ID on every line and, once the settings are read, which agent the pod runs
+    as (FR-074). Each is one value for the whole process, so neither is kept in a context
+    variable: a thread that was not started from the event loop begins with an empty context,
+    and its lines would have no pod."""
 
-    def __init__(self, pod: str | None) -> None:
+    def __init__(self, pod: str | None, profile: str | None = None) -> None:
         self._pod = pod
+        self._profile = profile
 
     def __call__(self, logger: WrappedLogger, method: str, event: EventDict) -> EventDict:
         del logger, method
         if self._pod is not None:
             event.setdefault("pod", self._pod)
+        if self._profile is not None:
+            event.setdefault("profile", self._profile)
         return event
 
 
 def _ordered(logger: WrappedLogger, method: str, event: EventDict) -> EventDict:
     """When, how serious and what first, then the rest by name: a line reads the same every time."""
     del logger, method
-    first = {name: event[name] for name in ("at", "level", "event", "pod") if name in event}
+    names = ("at", "level", "event", "pod", "profile")
+    first = {name: event[name] for name in names if name in event}
     return {**first, **{name: event[name] for name in sorted(event) if name not in first}}
 
 
@@ -202,19 +208,21 @@ def configure_logging(
     *,
     level: str = "info",
     pod: str | None = None,
+    profile: str | None = None,
     stream: TextIO | None = None,
     strict: bool = False,
 ) -> None:
     """Sets up Vy's log, and takes over Python's `logging` and warnings for the libraries.
 
-    `strict` makes a field outside the list raise; the tests run that way.
+    `strict` makes a field outside the list raise; the tests run that way. `profile` is given
+    once the settings are read; a line written before that carries the pod's ID alone (FR-074).
     """
     structlog.reset_defaults()
     structlog.contextvars.clear_contextvars()
     structlog.configure(
         processors=[
             structlog.contextvars.merge_contextvars,
-            _WithPod(pod),
+            _WithPod(pod, profile),
             structlog.processors.add_log_level,
             structlog.processors.TimeStamper(fmt="iso", utc=True, key="at"),
             _OnlyListedFields(strict=strict),

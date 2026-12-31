@@ -8,9 +8,11 @@ from vy_agent.settings import (
     REGIONS,
     Settings,
     SettingsError,
+    in_cluster,
     is_host_name,
     is_loopback,
     load_settings,
+    log_name,
 )
 
 SECRET = "made-up-secret-value"
@@ -496,3 +498,202 @@ def test_the_example_file_lists_every_setting_with_its_default() -> None:
     from_example = load_settings(env_file=str(example))
     assert from_example == load_settings(env_file=None)
     assert from_example.local_mode
+
+
+# --- the two agents: the profile, and the investigator's users (FR-072, FR-073)
+
+ANALYST = "aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa"
+OTHER_ANALYST = "bbbbbbbb-2222-4222-8222-bbbbbbbbbbbb"
+WHERE_FROM = (
+    "such a name can come from the deployment's settings, the settings file, "
+    "or a Service of the pod's namespace"
+)
+
+
+def investigator(**more: str) -> dict[str, str]:
+    """An investigator's settings, with credentials, that are valid as they stand."""
+    return {
+        **BOT,
+        "VY_PROFILE": "investigator",
+        "VY_ALLOWED_CONVERSATIONS": CHAT,
+        "VY_AGENT_ALLOWED_USERS": ANALYST,
+        **more,
+    }
+
+
+def test_the_profile_is_the_assistant_unless_set(monkeypatch: pytest.MonkeyPatch) -> None:
+    assert load(monkeypatch).profile == "assistant"
+    assert load(monkeypatch, VY_PROFILE="investigator").profile == "investigator"
+
+
+@pytest.mark.parametrize("profile", ["Investigator", "agent", "assistant,investigator"])
+def test_a_profile_vy_does_not_know_stops_it(monkeypatch: pytest.MonkeyPatch, profile: str) -> None:
+    lines = refused(monkeypatch, VY_PROFILE=profile)
+    assert lines == ["VY_PROFILE: must be assistant or investigator"]
+
+
+def test_the_investigators_users_are_read_in_lower_case(monkeypatch: pytest.MonkeyPatch) -> None:
+    users = f" {ANALYST.upper()} , {OTHER_ANALYST}, "
+    settings = load(monkeypatch, **investigator(VY_AGENT_ALLOWED_USERS=users))
+    assert settings.agent_allowed_users == (ANALYST, OTHER_ANALYST)
+
+
+def test_an_investigator_with_credentials_needs_its_list(monkeypatch: pytest.MonkeyPatch) -> None:
+    env = investigator()
+    del env["VY_AGENT_ALLOWED_USERS"]
+    (line,) = refused(monkeypatch, **env)
+    assert line.startswith("VY_AGENT_ALLOWED_USERS: required for the investigator")
+
+
+@pytest.mark.parametrize(
+    "entry",
+    [
+        "29:1abcDEF-user_id-with:colon",
+        "someone@example.test",
+        "aaaaaaaa-1111-4111-8111-aaaaaaaaaaa",
+        "00000000-0000-0000-0000-0000000000020",
+    ],
+)
+def test_the_list_holds_directory_object_ids_and_nothing_else(
+    monkeypatch: pytest.MonkeyPatch, entry: str
+) -> None:
+    # The ID Teams gives a bot for a person differs from bot to bot, and nobody knows it before
+    # that person's first message. Its form alone refuses it.
+    users = f"{ANALYST},{entry}"
+    (line,) = refused(monkeypatch, **investigator(VY_AGENT_ALLOWED_USERS=users))
+    assert line.startswith("VY_AGENT_ALLOWED_USERS: must be directory object IDs")
+    assert entry not in line
+
+
+def test_the_list_is_ignored_in_the_local_mode(monkeypatch: pytest.MonkeyPatch) -> None:
+    settings = load(monkeypatch, VY_PROFILE="investigator")
+    assert settings.local_mode
+    assert settings.agent_allowed_users == ()
+    with_one = load(monkeypatch, VY_PROFILE="investigator", VY_AGENT_ALLOWED_USERS="not-an-id")
+    assert with_one.local_mode
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "VY_AGENT_ALLOWED_USERS",
+        "VY_ASSISTANT_APP_ID",
+        "VY_CASE_MCP_URL",
+        "VY_CASE_CLIENT_SECRET",
+        "vy_case_token_url",
+        "Vy_Agent_Allowed_Users",
+    ],
+)
+def test_the_assistant_refuses_a_setting_that_is_the_investigators(
+    monkeypatch: pytest.MonkeyPatch, name: str
+) -> None:
+    marker = "made-up-value-7c3e"
+    (line,) = refused(monkeypatch, **{name: marker})
+    assert line == f"{name}: belongs to the investigator and stops the assistant; {WHERE_FROM}"
+    assert marker not in line
+
+
+def test_the_investigator_refuses_the_setting_that_is_the_assistants(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    (line,) = refused(monkeypatch, **investigator(VY_INVESTIGATOR_APP_ID=BOT["VY_CLIENT_ID"]))
+    assert line.startswith("VY_INVESTIGATOR_APP_ID: belongs to the assistant")
+    monkeypatch.delenv("VY_INVESTIGATOR_APP_ID")
+    # Its own settings are its own: the case system's, and the application ID of the assistant.
+    ok = investigator(VY_CASE_MCP_URL="https://cases.example.test", VY_ASSISTANT_APP_ID="none")
+    assert load(monkeypatch, **ok).profile == "investigator"
+
+
+def test_a_refused_name_is_found_in_the_settings_file_too(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    env_file = tmp_path / ".env"
+    env_file.write_text("VY_CASE_MCP_URL=https://cases.example.test\nvy_assistant_app_id=none\n")
+    with pytest.raises(SettingsError) as caught:
+        load_settings(env_file=str(env_file))
+    assert [line.partition(":")[0] for line in caught.value.lines] == [
+        "VY_CASE_MCP_URL",
+        "vy_assistant_app_id",
+    ]
+
+
+@pytest.mark.parametrize("value", ["", "   ", "\t"])
+def test_a_setting_left_empty_or_blank_is_not_set(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, value: str
+) -> None:
+    # `.env.example` lists every setting, the investigator's with nothing after it.
+    env_file = tmp_path / ".env"
+    env_file.write_text(f"VY_AGENT_ALLOWED_USERS={value}\nVY_CASE_MCP_URL={value}\n")
+    monkeypatch.setenv("VY_ASSISTANT_APP_ID", value)
+    assert load_settings(env_file=str(env_file)).profile == "assistant"
+
+
+def test_a_name_left_empty_in_the_environment_does_not_hide_it_in_the_settings_file(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # The settings class drops an empty variable and reads the file. The refusal must read the
+    # pair the same way, or the assistant starts with a case setting in its file.
+    env_file = tmp_path / ".env"
+    env_file.write_text(
+        f"VY_CASE_MCP_URL=https://cases.example.test\nVY_AGENT_ALLOWED_USERS={ANALYST}\n"
+    )
+    monkeypatch.setenv("VY_CASE_MCP_URL", "")
+    monkeypatch.setenv("VY_AGENT_ALLOWED_USERS", "   ")
+    with pytest.raises(SettingsError) as caught:
+        load_settings(env_file=str(env_file))
+    assert [line.partition(":")[0] for line in caught.value.lines] == [
+        "VY_AGENT_ALLOWED_USERS",
+        "VY_CASE_MCP_URL",
+    ]
+
+
+def test_one_start_shows_a_wrong_value_and_the_other_profiles_names(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # A namespace with a Service named `vy-http` and one named `vy-case-mcp` sets both.
+    lines = refused(
+        monkeypatch,
+        VY_HTTP_PORT="tcp://10.0.0.7:3978",
+        VY_CASE_MCP_SERVICE_HOST="10.0.0.9",
+    )
+    assert [line.partition(":")[0] for line in lines] == [
+        "VY_HTTP_PORT",
+        "VY_CASE_MCP_SERVICE_HOST",
+    ]
+
+
+def test_when_the_profile_itself_is_refused_no_other_name_is_judged_by_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    lines = refused(monkeypatch, VY_PROFILE="a third agent", VY_CASE_MCP_URL="https://x.test")
+    assert lines == ["VY_PROFILE: must be assistant or investigator"]
+    # Told in lower case in the settings file's own way, the profile is still the one named.
+    monkeypatch.setenv("VY_PROFILE", "")
+    monkeypatch.setenv("vy_profile", "investigator")
+    monkeypatch.setenv("VY_HTTP_PORT", "not-a-port")
+    names = [line.partition(":")[0] for line in refused(monkeypatch)]
+    assert names == ["VY_HTTP_PORT"]
+
+
+@pytest.mark.parametrize(
+    ("name", "logged"),
+    [
+        ("VY_CASE_MCP_URL", "VY_CASE_MCP_URL"),
+        ("vy_case_token_url", "VY_CASE_TOKEN_URL"),
+        ("VY_PROFILE", "VY_PROFILE"),
+        # A name a Service made can be longer than a setting's, or hold what a setting's can't.
+        ("VY_CASE_" + "X" * 70, "VY_CASE_"),
+        ("vy_case_mcp.port", "VY_CASE_"),
+        ("VY_HTTP-PORT", None),
+        ("?", None),
+    ],
+)
+def test_a_names_form_in_the_log(name: str, logged: str | None) -> None:
+    assert log_name(name) == logged
+
+
+def test_a_pod_is_known_by_kubernetes_own_variable(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("KUBERNETES_SERVICE_HOST", raising=False)
+    assert not in_cluster()
+    monkeypatch.setenv("KUBERNETES_SERVICE_HOST", "10.0.0.1")
+    assert in_cluster()
